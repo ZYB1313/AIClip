@@ -1,0 +1,32 @@
+{
+  "id": "whip-pan",
+  "name": "甩镜转场",
+  "englishName": "Whip Pan",
+  "category": "剪辑与转场",
+  "entry": "WhipPan.tsx",
+  "exportName": "WhipPan",
+  "layouts": [
+    "fullframe"
+  ],
+  "useCases": [
+    "章节切换",
+    "观点转折"
+  ],
+  "intents": [
+    "surprise",
+    "space"
+  ],
+  "paramsSchema": {
+    "direction": {
+      "type": "string",
+      "default": "left",
+      "description": "left 或 right"
+    }
+  },
+  "defaultDurationSec": 0.5,
+  "prompt": "快速横甩带运动模糊，中点一帧闪白，配 whoosh 音效。只在章节切换用。",
+  "engine": "remotion",
+  "source": "internal",
+  "license": "internal",
+  "status": "library"
+}

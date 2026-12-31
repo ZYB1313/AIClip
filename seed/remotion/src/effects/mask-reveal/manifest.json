@@ -1,0 +1,43 @@
+{
+  "id": "mask-reveal",
+  "name": "遮罩揭示",
+  "englishName": "Mask Reveal",
+  "category": "图形与文字",
+  "entry": "MaskReveal.tsx",
+  "exportName": "MaskReveal",
+  "layouts": [
+    "overlay",
+    "fullframe"
+  ],
+  "useCases": [
+    "小标题",
+    "章节名",
+    "关键词"
+  ],
+  "intents": [
+    "causality",
+    "space",
+    "emotion"
+  ],
+  "paramsSchema": {
+    "text": {
+      "type": "string",
+      "description": "文字"
+    },
+    "kicker": {
+      "type": "string",
+      "description": "上方小字"
+    },
+    "direction": {
+      "type": "string",
+      "default": "left",
+      "description": "left 或 up"
+    }
+  },
+  "defaultDurationSec": 2.5,
+  "prompt": "一条强调色光条横扫过去，身后留下文字。",
+  "engine": "remotion",
+  "source": "internal",
+  "license": "internal",
+  "status": "library"
+}

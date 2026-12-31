@@ -3,6 +3,7 @@ import { closeAll } from './db';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ensureDirs, env } from './env';
+import { setMediaBase } from './render';
 
 ensureDirs();
 const { app } = await buildApp({ logger: true });
@@ -35,5 +36,6 @@ for (let attempt = 0; ; attempt++) {
     port = port + 1 + (code === 'EACCES' ? 99 : 0);
   }
 }
+setMediaBase(`http://${env.host}:${port}`);
 if (!env.isProd) writeFileSync(join(env.repoRoot, '.dev-port'), String(port));
 console.log(`VIBEDECK_READY http://${env.host}:${port}`);

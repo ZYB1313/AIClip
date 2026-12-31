@@ -1,0 +1,48 @@
+{
+  "id": "chart-build",
+  "name": "图表生长",
+  "englishName": "Chart Build",
+  "category": "图形与文字",
+  "entry": "ChartBuild.tsx",
+  "exportName": "ChartBuild",
+  "layouts": [
+    "fullframe",
+    "overlay"
+  ],
+  "useCases": [
+    "数据对比",
+    "趋势"
+  ],
+  "intents": [
+    "compare",
+    "belief"
+  ],
+  "paramsSchema": {
+    "title": {
+      "type": "string",
+      "description": "标题"
+    },
+    "labels": {
+      "type": "string[]",
+      "description": "类别"
+    },
+    "values": {
+      "type": "number[]",
+      "description": "数值"
+    },
+    "unit": {
+      "type": "string",
+      "description": "单位"
+    },
+    "highlightIndex": {
+      "type": "number",
+      "description": "强调第几根（从 0 开始）"
+    }
+  },
+  "defaultDurationSec": 3.5,
+  "prompt": "柱子逐根生长，数值同步滚动，结论那根用强调色。",
+  "engine": "remotion",
+  "source": "internal",
+  "license": "internal",
+  "status": "library"
+}

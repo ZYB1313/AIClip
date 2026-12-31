@@ -28,6 +28,7 @@ const lines = [
   { text: '它的速度比手工', gapAfter: 0.6 }, // aborted take
   { text: '它的速度比手工剪辑快三倍。', gapAfter: 0.5 }, // retake → keep
   { text: '数据显示，粗剪时间从六十分钟降到二十分钟。', gapAfter: 0.5 },
+  { text: '因为不用逐帧拖时间线，所以你可以专心做创意。', gapAfter: 0.5 }, // cause → effect
   { text: '最后，感谢大家观看。', gapAfter: 0.8 },
 ];
 

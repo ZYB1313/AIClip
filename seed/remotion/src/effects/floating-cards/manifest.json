@@ -1,0 +1,38 @@
+{
+  "id": "floating-cards",
+  "name": "浮动卡片",
+  "englishName": "Floating Cards",
+  "category": "图形与文字",
+  "entry": "FloatingCards.tsx",
+  "exportName": "FloatingCards",
+  "layouts": [
+    "overlay",
+    "fullframe"
+  ],
+  "useCases": [
+    "区分角色",
+    "列举要点",
+    "分步骤"
+  ],
+  "intents": [
+    "roles",
+    "causality",
+    "space"
+  ],
+  "paramsSchema": {
+    "title": {
+      "type": "string",
+      "description": "标题"
+    },
+    "items": {
+      "type": "string[]",
+      "description": "2–4 张卡片的文字"
+    }
+  },
+  "defaultDurationSec": 3.5,
+  "prompt": "2–4 张卡片错峰浮入并轻微漂浮，第一张用强调色顶边。",
+  "engine": "remotion",
+  "source": "internal",
+  "license": "internal",
+  "status": "library"
+}

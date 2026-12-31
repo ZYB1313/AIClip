@@ -23,7 +23,7 @@ try {
 
   await waitJob((await api('POST', `/api/projects/${id}/transcribe`)).job);
   const { transcript } = await api('GET', `/api/projects/${id}/transcript`);
-  check('transcript written (labelled mock fixture)', transcript.segments.length === 7 && transcript.source.mock === true && transcript.source.model === 'fixture');
+  check('transcript written (labelled mock fixture)', transcript.segments.length === 8 && transcript.source.mock === true && transcript.source.model === 'fixture');
 
   await waitJob((await api('POST', `/api/projects/${id}/roughcut/plan`, {})).job);
   const rc = await api('GET', `/api/projects/${id}/roughcut`);

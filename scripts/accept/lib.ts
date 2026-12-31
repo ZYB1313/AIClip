@@ -25,6 +25,7 @@ export async function boot(name: string) {
   const addr = app.server.address();
   const port = typeof addr === 'object' && addr ? addr.port : 0;
   const url = `http://127.0.0.1:${port}`;
+  (await import('../../apps/server/src/render')).setMediaBase(url);
   const api = async <T = any>(method: string, path: string, body?: unknown): Promise<T> => {
     const res = await fetch(url + path, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
     const j = (await res.json()) as any;
