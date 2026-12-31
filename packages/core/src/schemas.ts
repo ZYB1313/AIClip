@@ -1,0 +1,456 @@
+// Zod schemas: the single source of truth for every project JSON file (AGENTS.md).
+import { z } from 'zod';
+import { INTENTS, STYLE_PRESETS } from './constants';
+
+const id = z.string().min(1);
+const relPath = z.string().min(1).refine((p) => !/^[a-zA-Z]:|^[\\/]/.test(p), 'path must be relative to the project root');
+const isoDate = z.string();
+
+/** Who produced an AI artifact. `mock: true` means a labelled mock provider, never a real model. */
+export const SourceSchema = z.object({
+  provider: z.string(),
+  model: z.string().default(''),
+  mock: z.boolean(),
+});
+export type Source = z.infer<typeof SourceSchema>;
+
+// ---------------------------------------------------------------- project.json
+export const ProjectStageSchema = z.enum([
+  'draft',
+  'transcribing',
+  'roughcut',
+  'music',
+  'storyboard',
+  'generating',
+  'reviewing',
+  'finalizing',
+  'done',
+]);
+export type ProjectStage = z.infer<typeof ProjectStageSchema>;
+
+export const ProjectSchema = z.object({
+  schemaVersion: z.literal(1).default(1),
+  id,
+  title: z.string().min(1),
+  aspect: z.enum(['16:9', '9:16', '1:1']).default('16:9'),
+  fps: z.number().int().positive().default(30),
+  resolution: z.string().regex(/^\d+x\d+$/).default('1920x1080'),
+  targetDuration: z.number().positive().optional(),
+  stylePreset: z.enum(STYLE_PRESETS).default('restrained-knowledge'),
+  platform: z.string().default(''),
+  language: z.string().default('zh'),
+  directorNote: z.string().default(''),
+  budgetLimit: z.number().nonnegative().default(20),
+  stage: ProjectStageSchema.default('draft'),
+  gates: z
+    .object({
+      roughcutLocked: z.boolean().default(false),
+      musicLocked: z.boolean().default(false),
+      storyboardLocked: z.boolean().default(false),
+      finalLocked: z.boolean().default(false),
+    })
+    .default({ roughcutLocked: false, musicLocked: false, storyboardLocked: false, finalLocked: false }),
+  currentVersion: z.string().default('v0'),
+  createdAt: isoDate,
+  updatedAt: isoDate,
+});
+export type Project = z.infer<typeof ProjectSchema>;
+
+// ---------------------------------------------------------------- assets.json
+export const AssetKindSchema = z.enum(['aroll', 'broll', 'image', 'screenshot', 'bgm', 'sfx', 'ref', 'generated']);
+export type AssetKind = z.infer<typeof AssetKindSchema>;
+
+export const ProbeSchema = z.object({
+  duration: z.number().nonnegative(),
+  hasVideo: z.boolean(),
+  hasAudio: z.boolean(),
+  width: z.number().int().optional(),
+  height: z.number().int().optional(),
+  fps: z.number().optional(),
+  vfr: z.boolean().optional(),
+  videoCodec: z.string().optional(),
+  audioCodec: z.string().optional(),
+  sampleRate: z.number().optional(),
+  rotation: z.number().optional(),
+});
+export type Probe = z.infer<typeof ProbeSchema>;
+
+export const AssetSchema = z.object({
+  id,
+  kind: AssetKindSchema,
+  path: relPath,
+  originalName: z.string(),
+  hash: z.string(),
+  size: z.number().int().nonnegative(),
+  probe: ProbeSchema,
+  proxyPath: relPath.optional(),
+  posterPath: relPath.optional(),
+  filmstripPath: relPath.optional(),
+  filmstripFrames: z.number().int().optional(),
+  peaksPath: relPath.optional(),
+  silences: z.array(z.object({ start: z.number(), end: z.number() })).optional(),
+  tags: z.array(z.string()).default([]),
+  description: z.string().default(''),
+  source: z.string().default(''),
+  license: z.string().default(''),
+  importedAt: isoDate,
+  order: z.number().int().default(0),
+});
+export type Asset = z.infer<typeof AssetSchema>;
+
+export const AssetsFileSchema = z.object({ assets: z.array(AssetSchema).default([]) });
+export type AssetsFile = z.infer<typeof AssetsFileSchema>;
+
+// ---------------------------------------------------------------- transcript.json
+export const WordSchema = z.object({
+  id,
+  text: z.string(),
+  start: z.number(),
+  end: z.number(),
+  confidence: z.number().min(0).max(1).default(1),
+});
+export type Word = z.infer<typeof WordSchema>;
+
+export const SegmentSchema = z.object({
+  id,
+  assetId: id,
+  start: z.number(),
+  end: z.number(),
+  text: z.string(),
+  words: z.array(WordSchema),
+  speaker: z.string().default('S0'),
+});
+export type Segment = z.infer<typeof SegmentSchema>;
+
+export const TranscriptSchema = z.object({
+  language: z.string().default('zh'),
+  source: SourceSchema,
+  audioHashes: z.record(z.string(), z.string()).default({}),
+  segments: z.array(SegmentSchema),
+  createdAt: isoDate,
+});
+export type Transcript = z.infer<typeof TranscriptSchema>;
+
+// ---------------------------------------------------------------- roughcut-plan.json
+export const CutKindSchema = z.enum(['filler', 'repeat', 'retake', 'slip', 'pause', 'manual', 'other']);
+export const CutColorSchema = z.enum(['red', 'yellow', 'gray']);
+export const DecisionSchema = z.enum(['pending', 'accepted', 'rejected']);
+
+export const CutItemSchema = z.object({
+  id,
+  kind: CutKindSchema,
+  assetId: id,
+  segmentId: z.string().optional(),
+  start: z.number(),
+  end: z.number(),
+  text: z.string().default(''),
+  reason: z.string().default(''),
+  confidence: z.number().min(0).max(1).default(1),
+  /** red: remove (slip/repeat/filler/long pause), yellow: needs confirmation, gray: pause worth keeping */
+  color: CutColorSchema,
+  decision: DecisionSchema,
+});
+export type CutItem = z.infer<typeof CutItemSchema>;
+
+export const RoughcutSettingsSchema = z.object({
+  handleMs: z.number().int().min(0).max(500).default(80),
+  maxPauseMs: z.number().int().min(100).max(5000).default(1000),
+  pauseKeepMs: z.number().int().min(0).max(2000).default(300),
+  crossfadeMs: z.number().int().min(0).max(100).default(10),
+});
+export type RoughcutSettings = z.infer<typeof RoughcutSettingsSchema>;
+
+export const RoughcutPlanSchema = z.object({
+  transcriptHash: z.string(),
+  source: SourceSchema,
+  instruction: z.string().default(''),
+  settings: RoughcutSettingsSchema.default({ handleMs: 80, maxPauseMs: 1000, pauseKeepMs: 300, crossfadeMs: 10 }),
+  items: z.array(CutItemSchema),
+  createdAt: isoDate,
+  updatedAt: isoDate,
+});
+export type RoughcutPlan = z.infer<typeof RoughcutPlanSchema>;
+
+// ---------------------------------------------------------------- timeline.json
+export const ClipSchema = z.object({
+  id,
+  assetId: id,
+  srcInFrame: z.number().int().nonnegative(),
+  srcOutFrame: z.number().int().positive(),
+  tlStartFrame: z.number().int().nonnegative(),
+  tlEndFrame: z.number().int().positive(),
+  speed: z.number().positive().default(1),
+  gainDb: z.number().default(0),
+  locked: z.boolean().default(false),
+});
+export type Clip = z.infer<typeof ClipSchema>;
+
+export const TrackSchema = z.object({
+  id,
+  type: z.enum(['video', 'audio', 'subtitle', 'motion']),
+  clips: z.array(ClipSchema),
+});
+export type Track = z.infer<typeof TrackSchema>;
+
+export const TimelineSchema = z.object({
+  version: z.string(),
+  locked: z.boolean(),
+  fps: z.number().int().positive(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  durationFrames: z.number().int().nonnegative(),
+  tracks: z.array(TrackSchema),
+  basedOn: z.object({ roughcutPlanHash: z.string() }).optional(),
+  createdAt: isoDate,
+});
+export type Timeline = z.infer<typeof TimelineSchema>;
+
+export const CaptionSchema = z.object({
+  id,
+  startFrame: z.number().int().nonnegative(),
+  endFrame: z.number().int().positive(),
+  text: z.string(),
+  segmentId: z.string().optional(),
+  words: z.array(z.object({ text: z.string(), startFrame: z.number().int(), endFrame: z.number().int() })).default([]),
+});
+export type Caption = z.infer<typeof CaptionSchema>;
+export const CaptionsFileSchema = z.object({ version: z.string(), fps: z.number().int(), captions: z.array(CaptionSchema) });
+export type CaptionsFile = z.infer<typeof CaptionsFileSchema>;
+
+// ---------------------------------------------------------------- beatmap.json / audio_plan.json
+export const SectionLabelSchema = z.enum(['intro', 'build', 'drop', 'break', 'outro']);
+export const BeatmapTrackSchema = z.object({
+  assetId: id,
+  duration: z.number(),
+  bpm: z.number(),
+  beats: z.array(z.number()),
+  downbeats: z.array(z.number()).default([]),
+  onsets: z.array(z.number()).default([]),
+  energy: z.object({ hop: z.number(), values: z.array(z.number()) }),
+  sections: z.array(z.object({ start: z.number(), end: z.number(), label: SectionLabelSchema, energy: z.number() })),
+  analyzer: z.string(),
+});
+export type BeatmapTrack = z.infer<typeof BeatmapTrackSchema>;
+export const BeatmapSchema = z.object({ tracks: z.array(BeatmapTrackSchema), createdAt: isoDate });
+export type Beatmap = z.infer<typeof BeatmapSchema>;
+
+export const AudioCueSchema = z.object({
+  id,
+  assetId: id,
+  srcIn: z.number().nonnegative(),
+  srcOut: z.number().positive(),
+  tlStartFrame: z.number().int().nonnegative(),
+  tlEndFrame: z.number().int().positive(),
+  gainDb: z.number().default(-18),
+  fadeInMs: z.number().int().nonnegative().default(800),
+  fadeOutMs: z.number().int().nonnegative().default(1200),
+  duck: z.boolean().default(true),
+  purpose: z.string().default(''),
+});
+export type AudioCue = z.infer<typeof AudioCueSchema>;
+
+export const AudioPlanSchema = z.object({
+  version: z.number().int().default(1),
+  locked: z.boolean().default(false),
+  source: SourceSchema,
+  voiceSections: z.array(
+    z.object({ startFrame: z.number().int(), endFrame: z.number().int(), purpose: z.string(), emotion: z.string(), energy: z.number().min(0).max(1) }),
+  ),
+  bgm: z.array(AudioCueSchema),
+  silences: z.array(z.object({ startFrame: z.number().int(), endFrame: z.number().int(), reason: z.string() })).default([]),
+  highlights: z.array(z.object({ frame: z.number().int(), note: z.string() })).default([]),
+  notes: z.string().default(''),
+  createdAt: isoDate,
+});
+export type AudioPlan = z.infer<typeof AudioPlanSchema>;
+
+// ---------------------------------------------------------------- shot_plan.json
+export const ShotStatusSchema = z.enum(['draft', 'planned', 'generating', 'preview', 'needs_review', 'approved', 'locked', 'rendered']);
+export type ShotStatus = z.infer<typeof ShotStatusSchema>;
+export const VisualTypeSchema = z.enum(['speaker', 'broll', 'motion', 'chart', 'screenshot', 'ai-visual']);
+export type VisualType = z.infer<typeof VisualTypeSchema>;
+export const TransitionSchema = z.object({
+  type: z.enum(['cut', 'match-cut', 'cut-on-action', 'whip-pan', 'zoom', 'dissolve', 'wipe', 'mask']),
+  durationFrames: z.number().int().nonnegative().default(0),
+});
+export const RefUseSchema = z.object({
+  file: relPath,
+  range: z.tuple([z.number(), z.number()]).optional(),
+  borrow: z.array(z.string()).default([]),
+  avoid: z.array(z.string()).default([]),
+});
+
+export const ShotSchema = z.object({
+  id,
+  startFrame: z.number().int().nonnegative(),
+  endFrame: z.number().int().positive(),
+  text: z.string().default(''),
+  intent: z.enum(INTENTS),
+  intentNote: z.string().default(''),
+  visualType: VisualTypeSchema,
+  /** overlay: motion drawn over the A-roll; fullframe: replaces the A-roll picture (audio continues). */
+  layout: z.enum(['overlay', 'fullframe']).default('overlay'),
+  effectId: z.string().optional(),
+  params: z.record(z.string(), z.unknown()).default({}),
+  assetIds: z.array(z.string()).default([]),
+  refs: z.array(RefUseSchema).default([]),
+  transitionIn: TransitionSchema.default({ type: 'cut', durationFrames: 0 }),
+  transitionOut: TransitionSchema.default({ type: 'cut', durationFrames: 0 }),
+  sfx: z.array(z.object({ file: relPath, offsetFrames: z.number().int().default(0), gainDb: z.number().default(-6) })).default([]),
+  acceptance: z.array(z.string()).default([]),
+  status: ShotStatusSchema.default('planned'),
+  locked: z.boolean().default(false),
+  revision: z.number().int().nonnegative().default(0),
+  preview: z.object({ path: relPath, hash: z.string(), stills: z.array(relPath).default([]), renderedAt: isoDate }).optional(),
+  customComponent: relPath.optional(),
+  notes: z.string().default(''),
+});
+export type Shot = z.infer<typeof ShotSchema>;
+
+export const ShotPlanSchema = z.object({
+  version: z.number().int().default(1),
+  locked: z.boolean().default(false),
+  source: SourceSchema,
+  timelineVersion: z.string(),
+  shots: z.array(ShotSchema),
+  createdAt: isoDate,
+  updatedAt: isoDate,
+});
+export type ShotPlan = z.infer<typeof ShotPlanSchema>;
+
+// ---------------------------------------------------------------- reviews.json / qa.json
+export const RectSchema = z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1), w: z.number().min(0).max(1), h: z.number().min(0).max(1) });
+export const ArrowSchema = z.object({ x1: z.number(), y1: z.number(), x2: z.number(), y2: z.number() });
+
+export const CommentSchema = z.object({
+  id,
+  type: z.enum(['point', 'region', 'global']),
+  shotId: z.string().optional(),
+  time: z.number().optional(),
+  frame: z.number().int().optional(),
+  rect: RectSchema.optional(),
+  arrow: ArrowSchema.optional(),
+  text: z.string().min(1),
+  severity: z.enum(['must_fix', 'should_fix', 'nice_to_have']).default('must_fix'),
+  status: z.enum(['open', 'fixing', 'proposed', 'fixed', 'rejected']).default('open'),
+  author: z.enum(['human', 'vlm']).default('human'),
+  screenshotPath: relPath.optional(),
+  version: z.string(),
+  resolvedInVersion: z.string().nullable().default(null),
+  fix: z
+    .object({ summary: z.string(), files: z.array(z.string()), before: z.string().optional(), after: z.string().optional(), shotRevision: z.number().int().optional() })
+    .optional(),
+  createdAt: isoDate,
+});
+export type Comment = z.infer<typeof CommentSchema>;
+export const ReviewsSchema = z.object({ version: z.string(), comments: z.array(CommentSchema) });
+export type Reviews = z.infer<typeof ReviewsSchema>;
+
+export const QaCheckSchema = z.enum([
+  'text_safe_area',
+  'subtitle_face_overlap',
+  'black_frame',
+  'frozen_frame',
+  'empty_frame',
+  'missing_asset',
+  'subtitle_missing',
+  'audio_clipping',
+  'audio_loudness',
+  'style_drift',
+]);
+export const QaFindingSchema = z.object({
+  id,
+  check: QaCheckSchema,
+  method: z.enum(['measure', 'vlm']),
+  shotId: z.string().optional(),
+  startFrame: z.number().int().optional(),
+  endFrame: z.number().int().optional(),
+  rect: RectSchema.optional(),
+  severity: z.enum(['error', 'warn', 'info']),
+  message: z.string(),
+  passed: z.boolean(),
+});
+export type QaFinding = z.infer<typeof QaFindingSchema>;
+export const QaReportSchema = z.object({ version: z.string(), source: SourceSchema, findings: z.array(QaFindingSchema), createdAt: isoDate });
+export type QaReport = z.infer<typeof QaReportSchema>;
+
+// ---------------------------------------------------------------- effect manifest.json
+export const ParamSpecSchema = z.object({
+  type: z.enum(['string', 'number', 'boolean', 'color', 'string[]', 'number[]', 'asset']),
+  default: z.unknown().optional(),
+  description: z.string().default(''),
+  min: z.number().optional(),
+  max: z.number().optional(),
+});
+export const EffectManifestSchema = z.object({
+  id,
+  name: z.string(),
+  englishName: z.string(),
+  category: z.string(),
+  engine: z.literal('remotion'),
+  entry: z.string(),
+  exportName: z.string(),
+  layouts: z.array(z.enum(['overlay', 'fullframe'])),
+  useCases: z.array(z.string()).default([]),
+  intents: z.array(z.enum(INTENTS)).default([]),
+  paramsSchema: z.record(z.string(), ParamSpecSchema),
+  defaultDurationSec: z.number().positive().default(3),
+  prompt: z.string(),
+  source: z.string().default('internal'),
+  license: z.string().default('internal'),
+  status: z.enum(['library', 'candidate']).default('library'),
+});
+export type EffectManifest = z.infer<typeof EffectManifestSchema>;
+
+// ---------------------------------------------------------------- jobs (API)
+export const JobTypeSchema = z.enum([
+  'ingest',
+  'transcribe',
+  'roughcut_plan',
+  'roughcut_apply',
+  'roughcut_export',
+  'music_plan',
+  'storyboard_plan',
+  'shot_generate',
+  'review_fix',
+  'vlm_qa',
+  'ref_analyze',
+  'final_render',
+  'retro',
+]);
+export type JobType = z.infer<typeof JobTypeSchema>;
+export const JobStatusSchema = z.enum(['queued', 'running', 'succeeded', 'failed', 'canceled', 'paused']);
+export type JobStatus = z.infer<typeof JobStatusSchema>;
+
+export interface JobRecord {
+  id: string;
+  projectId: string;
+  type: JobType;
+  status: JobStatus;
+  progress: number;
+  message: string;
+  params: Record<string, unknown>;
+  inputHash: string | null;
+  provider: string | null;
+  model: string | null;
+  mock: boolean;
+  tokensIn: number;
+  tokensOut: number;
+  calls: number;
+  cost: number;
+  retries: number;
+  artifacts: string[];
+  error: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface JobEvent {
+  jobId: string;
+  kind: 'state' | 'log' | 'progress';
+  at: string;
+  job?: JobRecord;
+  level?: 'info' | 'warn' | 'error';
+  text?: string;
+}
