@@ -146,7 +146,7 @@ Limits: the model cannot hear, still frames cannot judge easing or motion feel, 
 | D2 | Sample material for acceptance tests | **Decided:** outside the repo, e.g. `D:\VibeDeck Samples\`, referenced by the `VIBEDECK_SAMPLES` env var |
 | D3 | Frontend framework (R1) | **Decided:** Vite + React SPA |
 | D4 | UI language | **Decided:** Chinese UI, all strings in one dictionary |
-| D5 | Default root for the *video projects* VibeDeck creates (not this code repo) | **Open:** recommended `D:\VibeDeck Projects`, outside the repo |
+| D5 | Default root for the *video projects* VibeDeck creates (not this code repo) | **Decided:** `D:\VibeDeck Projects`, outside the repo (changeable on first launch) |
 | D6 | Repo visibility and license | **Open:** public with no license today (all rights reserved) |
 
 ---
@@ -186,3 +186,4 @@ Goal from the plan (§9.1): real footage → project → transcription → delet
 | 2026-12-31 | D1: mock providers during development; image-input VLM only | Video understanding is built from frames + FFmpeg measurements (R15) |
 | 2026-12-31 | D2: sample material outside the repo | `VIBEDECK_SAMPLES` env var |
 | 2026-12-31 | D3: Vite + React SPA; D4: Chinese UI | |
+| 2026-12-31 | D5: video projects default to `D:\VibeDeck Projects` | Replaces the plan's `Documents\VibeDeck Projects` default; user can change it on first launch |
