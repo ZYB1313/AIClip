@@ -1,0 +1,163 @@
+# Preflight: Before Any Code Is Written
+
+Status as of 2026-12-31. This file reviews the plan in [`plan/vibedeck-plan-en.md`](plan/vibedeck-plan-en.md) against this machine and the current toolchain. It lists the changes I recommend, the decisions only you can make, and the first slice broken into tasks.
+
+The plan remains the spec. Where this file recommends a change, the change is adopted only once you approve it, and then it gets recorded in the "Decisions log" at the bottom.
+
+---
+
+## 1. Machine and Toolchain Check
+
+| Item | Found | Needed for | Action |
+|---|---|---|---|
+| Git | 2.55.0 | all | ✓ |
+| GitHub auth | SSH works as `ZYB1313` | push | ✓ (remote uses SSH) |
+| Node.js | **v24.21.0** | slice 1+ | ✓ Plan says Node 22; I recommend Node 24 LTS (see R3) |
+| pnpm | missing | slice 1 | `corepack enable pnpm` |
+| FFmpeg / ffprobe | missing | slice 1 | Put a pinned build in `vendor/bin/win64/` (gitignored), not on PATH. The app uses the same lookup in dev and prod |
+| Python | 3.12.10 | only if a librosa sidecar is chosen | optional |
+| Rust / cargo | missing | slice 5 (Tauri) | install later, with `CARGO_HOME`/`RUSTUP_HOME` on D: |
+| MSVC C++ Build Tools | missing | slice 5 (Tauri), native addons | install later |
+| WebView2 | 159.0 | slice 5 | ✓ |
+| Codex CLI | 0.156.0 | optional CLI adapter | ✓ |
+| GitHub CLI `gh` | missing | optional (PRs) | optional |
+
+**Hardware:** Intel i5-10210U (4C/8T), 15.8 GB RAM, Intel UHD + GeForce MX250.
+
+- Remotion renders run in headless Chrome on the CPU. A 1080p full-video render will be slow on this machine, so the design should render only the shots that change (see R5). The default render concurrency should be 1–2.
+- The MX250 has no NVENC hardware encoder. The Intel UHD has Quick Sync (`h264_qsv`), which may speed up proxy generation. Encoding falls back to `libx264`.
+- Local Whisper on a 2 GB MX250 is impractical. Start with cloud speech-to-text, and keep local ASR as a later option.
+
+**Disk:** C: has **10.8 GB free** and D: has **39.2 GB free**.
+
+- C: is too tight for Rust plus the MSVC Build Tools (several GB, much of it on C: even when the install goes to D:). Free up space on C: before slice 5.
+- Keep video projects on D:, for example `D:\VibeDeck Projects`, rather than the plan's default `Documents\…`. Raw footage, proxies and renders take a few GB per project.
+
+**Repository:** `github.com/ZYB1313/AIClip` is **public**. Never commit API keys, `.env` files, raw footage, client material or downloaded reference videos. `.gitignore` already excludes media and runtime state.
+
+---
+
+## 2. Plan Review: Recommended Adjustments
+
+Each item gives a recommendation and the reason for it. Items marked **[decide]** are also listed in §3.
+
+**R1. Frontend: use a Vite + React SPA instead of Next.js. [decide]**
+Fastify already serves the UI from `127.0.0.1`. Next.js static export (`output: 'export'`) drops Next's server features: route handlers, middleware, and dynamic routes without `generateStaticParams`. That leaves only build complexity. A Vite + React + TypeScript SPA with TanStack Router/Query, Zustand, Tailwind and shadcn/ui gives the same UI with faster builds and a simpler `resources/web/` export. The plan's stack table already lists "Vite/Next build".
+
+**R2. SQLite: use Node's built-in `node:sqlite` behind a thin repository interface.**
+It needs no native addon, so there is no ABI matching against the bundled Node and no need for MSVC. It has needed no flag since Node 22.13, but it is not yet marked stable, so keep it behind a small interface that can switch to `better-sqlite3`. Use Drizzle only if it supports this driver when slice 1 starts. The database is only an index, job queue and cache, so plain SQL is fine.
+
+**R3. Bundle Node 24 LTS rather than Node 22.**
+Node 24 is installed here and is the current LTS line. Node 22 is already in maintenance.
+
+**R4. Remotion: one shared runtime in the app; each project folder holds only sources.**
+If every project's `06-动效工程/remotion/` needed its own `npm install`, the packaged app would need npm and a network connection for each project. Instead:
+
+- The app ships `remotion`, `@remotion/bundler`, `@remotion/renderer`, the effect library and TypeScript.
+- A project keeps `src/shots/*.tsx`, `src/effects/`, props JSON and `public/`. The app bundles these with its own module resolution and caches the bundle by source hash.
+- The app writes a `package.json` pinned to its Remotion version, so you can still "eject" a project and open it in Remotion Studio, Codex or Claude Code by running `pnpm install` there.
+- AI-written components are typechecked with the bundled TypeScript before rendering.
+
+**R5. Final assembly: render per-shot segments, then use FFmpeg to concatenate and mix.**
+Each motion shot renders as a full-frame segment. When a shot overlays the speaker, its composition includes the A-roll clip underneath (`<OffthreadVideo>`), so no alpha channel is needed. Each segment is cached by hash (shot props, component source, assets, Remotion version).
+
+FFmpeg then:
+- concatenates A-roll segments and rendered shot segments (all encoded with identical settings);
+- builds dialogue audio as one continuous track from the EDL, not from the segments, so there are no gaps at boundaries;
+- mixes BGM with ducking and SFX, and applies loudness normalization.
+
+This gives partial re-render (Review Room) for free and suits a CPU-bound machine. A whole-video Remotion render remains a fallback.
+
+**R6. Rough-cut detection must not rely on the transcript alone.**
+Whisper-family ASR tends to "clean up" speech by dropping 嗯/啊/那个, repetitions and false starts, which are exactly what the rough cut must find. Combine three signals:
+
+1. ASR word or character timestamps.
+2. Audio-level pause detection (FFmpeg `silencedetect` or a VAD).
+3. LLM judgement on slips and retakes.
+
+Snap cut points to silence with small handles (about 60–120 ms) and short audio crossfades to avoid clicks. Choose the ASR provider by testing it on your real footage (§3, D1).
+
+**R7. "Actually listen to the music" means DSP features plus LLM reasoning.**
+A text LLM cannot hear a file. The Music Director should:
+
+1. compute beats, onsets, RMS energy and section boundaries into `beatmap.json`;
+2. let the LLM plan `audio_plan.json` from those features plus the voiceover analysis;
+3. optionally call an audio-capable model later.
+
+For the analyzer, start with FFmpeg-decoded PCM and a small JS analyzer (onset envelope, tempo, energy, novelty-based sections) behind the `beatmap.json` contract. Move to a Python librosa sidecar only if quality on your BGM is not good enough, because packaging Python, numpy and librosa into the installer is heavy. Note that essentia.js is AGPL-3.0, so check its license before using it.
+
+**R8. Media normalization and time base.**
+- Phone footage is often HEVC and variable frame rate. Proxies are 720p H.264, constant frame rate at the project fps, short GOP, with `+faststart`, so browser seeking is frame-accurate.
+- Fastify serves media with HTTP Range.
+- Timeline and shot times are stored as **integer frames** at the project fps. Transcript stays in seconds. Conversion lives in `packages/core`. This avoids float drift between FFmpeg, the browser and Remotion.
+
+**R9. Keep the Chinese project folder names, and handle them carefully.**
+They are faithful to the blogger's structure and readable for you and for any AI working in the folder. Precautions:
+- Define the names once, in a constants module in `packages/core`.
+- Test with paths containing spaces and CJK characters from day one.
+- Run FFmpeg with `cwd` set and relative paths for filters such as `subtitles=`, whose path escaping on Windows is fragile.
+
+**R10. Local token: don't leave it in the URL.**
+Tauri opens `/?token=…`. The server exchanges the token for an HttpOnly cookie and redirects to a clean URL, so the token does not linger in history or logs.
+
+**R11. API key storage.**
+`keytar` is archived. Use `@napi-rs/keyring`, which has prebuilt binaries and reaches Windows Credential Manager. In dev before Tauri exists, a config file under `%APPDATA%\VibeDeck` is acceptable, never inside the repo or a project.
+
+**R12. AI provider adapters.**
+Build an **OpenAI-compatible** adapter first, because many providers expose compatible endpoints, then an Anthropic-native one, plus a clearly labelled **mock provider** for tests and keyless demos. Every structured call goes through Zod validation with one repair retry. Settings includes an HTTP proxy field in case overseas APIs need one. No model names are hard-coded; routing is per task in settings.
+
+**R13. Raw import: copy by default.**
+Copy files into `02-口播素材/raw/`, hash them, and mark them read-only. This keeps projects portable. A "move" option helps with the tight disk space. Referencing files outside the project breaks portability, so it is not the default.
+
+**R14. Licensing notes, for when distribution comes up.**
+- Remotion uses its own license. It is free for individuals and small companies (up to 3 people), so personal use is fine, but check before any commercial distribution.
+- FFmpeg builds are GPL or LGPL depending on the build.
+- Confirm the exact LXGW font and its license. CJK fonts are 10–20 MB each.
+- Video Review for AI is MIT, so its interaction and export format can be referenced.
+
+---
+
+## 3. Decisions Needed From You
+
+| # | Decision | My recommendation | Blocks |
+|---|---|---|---|
+| D1 | Which **STT / LLM / VLM providers** you have API keys for, and whether you need a proxy to reach them | One Chinese-capable STT with word or character timestamps, tested on your footage; one strong LLM; one VLM | Real transcription in slice 1 (mock until then) |
+| D2 | **Sample material** for acceptance tests: one raw talking-head clip of 1–3 min, 2–3 BGM tracks, 1–2 reference clips | Store them outside the repo, e.g. `D:\VibeDeck Samples\`, referenced by an env var | Slice 1 acceptance |
+| D3 | Frontend framework (R1) | Vite + React SPA | Repo skeleton |
+| D4 | UI language | Chinese UI, with all strings in one dictionary so English can be added later | Slice 1 UI |
+| D5 | Default project root on this machine | `D:\VibeDeck Projects` | Slice 1 |
+| D6 | Repo visibility and license | Your call. It is public with no license today, which means all rights reserved | — |
+
+---
+
+## 4. Slice 1 Task Breakdown (Local Web Vertical Slice)
+
+Goal from the plan (§9.1): real footage → project → transcription → deleting a sentence changes the timeline → export a subtitled rough cut. No fake buttons.
+
+1. **Workspace skeleton.** pnpm workspace (`apps/web`, `apps/server`, `packages/core`, `packages/ai`), strict TypeScript, ESLint/Prettier, Vitest, one `pnpm dev` that starts both apps.
+2. **Contracts first.** Zod schemas in `packages/core` for `project.json`, `transcript.json`, `roughcut-plan.json`, `timeline.json`, plus folder-name constants and frame/second helpers. Unit-tested.
+3. **Binary resolution.** `resolveBinary('ffmpeg' | 'ffprobe')` from `vendor/` in dev and `resources/` in prod, never PATH. A fetch script downloads pinned versions and verifies checksums.
+4. **ProjectService.** Create the folder tree 01–10, seed `AGENTS.md`, `project.json` and `.vibe/`. Import raw files (copy, hash, read-only). Version-on-write for JSON artifacts.
+5. **JobQueue + SSE.** SQLite-backed queue with progress, logs, retry, cost fields and cache key (input hash + params + model). `GET /api/jobs/:id/events`.
+6. **Ingest job.** ffprobe, then the 720p CFR short-GOP proxy, thumbnails or filmstrip, waveform peaks JSON, and the index.
+7. **Transcribe job.** STT adapter (one real provider and a labelled mock), then `transcript.json`, cached by audio hash.
+8. **Rough-cut plan job.** `silencedetect` plus LLM suggestions produce deletions with reason, confidence and colour (red/yellow/gray), following prompt A4.
+9. **Rough Cut Room UI.** Transcript list, click to seek, strike-through to delete, accept-all/review-one, and a player that previews the edit by skipping deleted ranges on the proxy (no render needed). Timeline strip with A-roll and subtitles.
+10. **Apply, lock and export.** Write `timeline v1` (locked, versioned). FFmpeg exports `roughcut.mp4` and `.srt` remapped to the new timeline.
+11. **Acceptance script.** Runs end to end on the D2 sample. Checks with ffprobe that the output duration matches the kept ranges and that SRT cue times fall inside the kept speech. Results are recorded in the PR.
+
+---
+
+## 5. Working Agreement
+
+- One branch per slice (`slice/1-rough-cut`, …), merged to `main` after its acceptance passes.
+- Every slice meets the plan's Definition of Done (§9.2) and hard constraints (§9.3), which are restated in the root `AGENTS.md`.
+- Commit messages: imperative subject line, with the body saying what was verified.
+
+---
+
+## Decisions Log
+
+| Date | Decision | Notes |
+|---|---|---|
+| 2026-12-31 | Repo initialized, `main` branch, SSH remote | Plan copied to `docs/plan/` |

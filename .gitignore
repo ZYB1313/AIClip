@@ -1,0 +1,61 @@
+# --- dependencies & build output ---
+node_modules/
+.pnpm-store/
+dist/
+build/
+out/
+.next/
+.vite/
+.turbo/
+coverage/
+*.tsbuildinfo
+
+# --- Tauri / Rust ---
+target/
+src-tauri/gen/
+
+# --- fetched binaries & runtimes (downloaded by scripts, never committed) ---
+vendor/
+resources/runtime/
+resources/bin/
+resources/chrome-headless-shell/
+
+# --- VibeDeck runtime state ---
+.vibe/
+logs/
+*.log
+
+# --- secrets (this repo is public) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# --- media: footage, music and references stay out of the repo ---
+samples/
+test-projects/
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.webm
+*.m4a
+*.wav
+*.mp3
+*.flac
+*.aac
+# small effect example clips we create ourselves are allowed
+!seed/**/*.mp4
+!seed/**/*.webm
+
+# --- editors & OS ---
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+.claude/settings.local.json
+Thumbs.db
+Desktop.ini
+.DS_Store
