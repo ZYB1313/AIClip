@@ -1,0 +1,48 @@
+{
+  "id": "kinetic-type",
+  "name": "逐字动态字幕",
+  "englishName": "Kinetic Typography",
+  "category": "图形与文字",
+  "entry": "KineticType.tsx",
+  "exportName": "KineticType",
+  "layouts": [
+    "overlay",
+    "fullframe"
+  ],
+  "useCases": [
+    "金句",
+    "观点强调",
+    "标题"
+  ],
+  "intents": [
+    "emotion",
+    "belief",
+    "surprise"
+  ],
+  "paramsSchema": {
+    "text": {
+      "type": "string",
+      "description": "文字"
+    },
+    "highlight": {
+      "type": "string[]",
+      "description": "强调的词"
+    },
+    "position": {
+      "type": "string",
+      "default": "center",
+      "description": "center 或 lower"
+    },
+    "size": {
+      "type": "number",
+      "default": 88,
+      "description": "字号（以 1080 短边为基准）"
+    }
+  },
+  "defaultDurationSec": 2.5,
+  "prompt": "逐字弹出，每个字有轻微上移和弹性，重点词用强调色，最后一条短横线收尾。",
+  "engine": "remotion",
+  "source": "internal",
+  "license": "internal",
+  "status": "library"
+}

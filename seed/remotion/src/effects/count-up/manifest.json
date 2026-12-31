@@ -1,0 +1,57 @@
+{
+  "id": "count-up",
+  "name": "数字滚动",
+  "englishName": "Count Up",
+  "category": "图形与文字",
+  "entry": "CountUp.tsx",
+  "exportName": "CountUp",
+  "layouts": [
+    "overlay",
+    "fullframe"
+  ],
+  "useCases": [
+    "展示数据结果",
+    "前后对比的数字"
+  ],
+  "intents": [
+    "belief",
+    "compare"
+  ],
+  "paramsSchema": {
+    "from": {
+      "type": "number",
+      "default": 0,
+      "description": "起始值"
+    },
+    "to": {
+      "type": "number",
+      "description": "目标值"
+    },
+    "unit": {
+      "type": "string",
+      "description": "单位"
+    },
+    "prefix": {
+      "type": "string",
+      "description": "前缀"
+    },
+    "label": {
+      "type": "string",
+      "description": "说明"
+    },
+    "decimals": {
+      "type": "number",
+      "description": "小数位"
+    },
+    "compareFrom": {
+      "type": "number",
+      "description": "对比的原值（可选）"
+    }
+  },
+  "defaultDurationSec": 3,
+  "prompt": "安静的卡片从右侧滑入，数字用缓出曲线滚到目标值，单位用强调色。卡片不挡人脸，留在安全区内。",
+  "engine": "remotion",
+  "source": "internal",
+  "license": "internal",
+  "status": "library"
+}

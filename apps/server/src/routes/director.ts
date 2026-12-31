@@ -1,0 +1,126 @@
+import type { FastifyInstance } from 'fastify';
+import { join } from 'node:path';
+import { z } from 'zod';
+import { AudioPlanSchema, CaptionsFileSchema, FILES, INTENTS, ShotSchema, type Shot } from '@vibedeck/core';
+import { readJsonIf, writeJsonVersioned } from '../fsutil';
+import { loadMusic } from '../workflows/music';
+import { savePlan } from '../workflows/motion';
+import { readTimeline } from '../workflows/roughcut';
+import { jobProject, type Services } from '../workflows/services';
+import { loadEffects, loadShotPlan } from '../workflows/storyboard';
+
+const conflict = (m: string) => Object.assign(new Error(m), { statusCode: 409 });
+
+const ShotPatch = z.object({
+  intent: z.enum(INTENTS).optional(),
+  intentNote: z.string().optional(),
+  visualType: ShotSchema.shape.visualType.optional(),
+  layout: z.enum(['overlay', 'fullframe']).optional(),
+  effectId: z.string().nullable().optional(),
+  params: z.record(z.string(), z.unknown()).optional(),
+  acceptance: z.array(z.string()).optional(),
+  notes: z.string().optional(),
+  transitionIn: ShotSchema.shape.transitionIn.optional(),
+  transitionOut: ShotSchema.shape.transitionOut.optional(),
+  assetIds: z.array(z.string()).optional(),
+  refs: ShotSchema.shape.refs.optional(),
+  /** ask for a hand-written component instead of a template */
+  custom: z.boolean().optional(),
+});
+
+export async function directorRoutes(app: FastifyInstance, s: Services) {
+  app.get('/api/projects/:id/director', async (req) => {
+    const h = s.projects.get((req.params as { id: string }).id);
+    const { beatmap, audioPlan } = loadMusic(h);
+    return { beatmap, audioPlan, shotPlan: loadShotPlan(h), effects: loadEffects(h.root), timeline: readTimeline(h), captions: readJsonIf(join(h.root, FILES.captions), CaptionsFileSchema) };
+  });
+
+  app.post('/api/projects/:id/music/plan', async (req) => {
+    const h = s.projects.get((req.params as { id: string }).id);
+    return { job: s.queue.enqueue(jobProject(s, h), 'music_plan', {}) };
+  });
+
+  app.put('/api/projects/:id/music', async (req) => {
+    const h = s.projects.get((req.params as { id: string }).id);
+    if (s.projects.read(h).gates.musicLocked) throw conflict('音乐已锁定');
+    const plan = loadMusic(h).audioPlan;
+    if (!plan) throw conflict('还没有音乐方案');
+    const { bgm } = z.object({ bgm: AudioPlanSchema.shape.bgm }).parse(req.body);
+    plan.bgm = bgm;
+    return { audioPlan: writeJsonVersioned(h.root, FILES.audioPlan, AudioPlanSchema, plan) };
+  });
+
+  app.post('/api/projects/:id/music/:action', async (req) => {
+    const { id, action } = req.params as { id: string; action: string };
+    if (action !== 'lock' && action !== 'unlock') throw Object.assign(new Error('unknown action'), { statusCode: 404 });
+    const h = s.projects.get(id);
+    const plan = loadMusic(h).audioPlan;
+    if (!plan && action === 'lock') throw conflict('还没有音乐方案（没有背景音乐时也可以生成纯人声方案）');
+    if (plan) writeJsonVersioned(h.root, FILES.audioPlan, AudioPlanSchema, { ...plan, locked: action === 'lock' });
+    return { project: s.projects.update(h, (p) => void (p.gates.musicLocked = action === 'lock')) };
+  });
+
+  app.post('/api/projects/:id/storyboard/plan', async (req) => {
+    const h = s.projects.get((req.params as { id: string }).id);
+    const { force } = z.object({ force: z.boolean().default(false) }).parse(req.body ?? {});
+    return { job: s.queue.enqueue(jobProject(s, h), 'storyboard_plan', { force }) };
+  });
+
+  app.post('/api/projects/:id/storyboard/:action', async (req) => {
+    const { id, action } = req.params as { id: string; action: string };
+    if (action !== 'lock' && action !== 'unlock') throw Object.assign(new Error('unknown action'), { statusCode: 404 });
+    const h = s.projects.get(id);
+    const plan = loadShotPlan(h);
+    if (!plan) throw conflict('还没有分镜');
+    plan.locked = action === 'lock';
+    savePlan(h, plan);
+    return { project: s.projects.update(h, (p) => void (p.gates.storyboardLocked = action === 'lock')) };
+  });
+
+  app.patch('/api/projects/:id/shots/:shotId', async (req) => {
+    const { id, shotId } = req.params as { id: string; shotId: string };
+    const h = s.projects.get(id);
+    const plan = loadShotPlan(h);
+    const shot = plan?.shots.find((x) => x.id === shotId);
+    if (!plan || !shot) throw Object.assign(new Error('shot not found'), { statusCode: 404 });
+    if (shot.locked) throw conflict(`${shotId} 已锁定，先解锁`);
+    const patch = ShotPatch.parse(req.body);
+    const { effectId, custom, ...rest } = patch;
+    Object.assign(shot, rest);
+    if (custom) {
+      shot.customComponent = `06-动效工程/remotion/src/shots/${shot.id}.tsx`;
+      shot.effectId = undefined;
+      if (shot.visualType === 'speaker') shot.visualType = 'motion';
+    }
+    if (effectId !== undefined) {
+      shot.effectId = effectId ?? undefined;
+      shot.customComponent = undefined;
+      if (effectId) shot.visualType = shot.visualType === 'speaker' ? 'motion' : shot.visualType;
+    }
+    if (shot.status !== 'planned' && shot.status !== 'draft') shot.status = 'planned';
+    return { shot: savePlan(h, plan).shots.find((x) => x.id === shotId) };
+  });
+
+  app.post('/api/projects/:id/shots/generate', async (req) => {
+    const h = s.projects.get((req.params as { id: string }).id);
+    const { shotIds, feedback } = z.object({ shotIds: z.array(z.string()).optional(), feedback: z.string().optional() }).parse(req.body ?? {});
+    return { job: s.queue.enqueue(jobProject(s, h), 'shot_generate', { shotIds, feedback }) };
+  });
+
+  app.post('/api/projects/:id/shots/:shotId/:action', async (req) => {
+    const { id, shotId, action } = req.params as { id: string; shotId: string; action: string };
+    const h = s.projects.get(id);
+    if (action === 'generate') return { job: s.queue.enqueue(jobProject(s, h), 'shot_generate', { shotIds: [shotId], feedback: (req.body as { feedback?: string } | null)?.feedback }) };
+    const plan = loadShotPlan(h);
+    const shot = plan?.shots.find((x) => x.id === shotId);
+    if (!plan || !shot) throw Object.assign(new Error('shot not found'), { statusCode: 404 });
+    const set = (patch: Partial<Shot>) => Object.assign(shot, patch);
+    if (action === 'approve') set({ status: 'approved' });
+    else if (action === 'lock') {
+      if (!['approved', 'rendered', 'needs_review', 'preview'].includes(shot.status)) throw conflict('先生成并通过预览再锁定');
+      set({ status: 'locked', locked: true });
+    } else if (action === 'unlock') set({ status: 'approved', locked: false, revision: shot.revision });
+    else throw Object.assign(new Error('unknown action'), { statusCode: 404 });
+    return { shot: savePlan(h, plan).shots.find((x) => x.id === shotId) };
+  });
+}

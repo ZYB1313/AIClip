@@ -1,0 +1,39 @@
+{
+  "id": "dolly-zoom",
+  "name": "希区柯克变焦",
+  "englishName": "Dolly Zoom",
+  "category": "空间与运镜",
+  "entry": "DollyZoom.tsx",
+  "exportName": "DollyZoom",
+  "layouts": [
+    "fullframe"
+  ],
+  "useCases": [
+    "顿悟时刻",
+    "情绪转折",
+    "强调一句话"
+  ],
+  "intents": [
+    "emotion",
+    "surprise"
+  ],
+  "paramsSchema": {
+    "caption": {
+      "type": "string",
+      "description": "画面字幕（可选）"
+    },
+    "strength": {
+      "type": "number",
+      "default": 1,
+      "min": 0.5,
+      "max": 2,
+      "description": "强度"
+    }
+  },
+  "defaultDurationSec": 2.5,
+  "prompt": "背景持续放大，同时暗角收紧包住主体，制造眩晕感。只在情绪转折点用一次。",
+  "engine": "remotion",
+  "source": "internal",
+  "license": "internal",
+  "status": "library"
+}
