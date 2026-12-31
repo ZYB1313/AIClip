@@ -115,18 +115,39 @@ Copy files into `02-口播素材/raw/`, hash them, and mark them read-only. This
 - Confirm the exact LXGW font and its license. CJK fonts are 10–20 MB each.
 - Video Review for AI is MIT, so its interaction and export format can be referenced.
 
+**R15. Video understanding through an image-input vision API.**
+No video is ever sent to a model. FFmpeg turns video into images and numbers. The vision model reads the images, and the numbers cover what vision is weak at.
+
+1. **Measure first, without AI.** Shot boundaries (`scdet` scene score), black frames (`blackdetect`), frozen frames (`freezedetect`), loudness (`ebur128`), silence, shot durations and cut rhythm, and dominant colours are computed exactly. They are sent to the model as text facts alongside the images.
+2. **Sample by content, not uniformly.** Take one frame per detected shot, plus extra frames inside long shots (sparse for talking heads, about every 5–10 s). Pick the sharpest frame near each sample point, and drop near-duplicates by perceptual hash.
+3. **Pack frames.** Contact sheets (e.g. a 3×3 grid) carry a timecode burned into each cell, so one image covers many moments and the model can cite times. Motion strips (4–8 frames from about 1 s, in one row) are used where movement matters: reference clips and our own renders.
+4. **Fuse context.** Each request carries the transcript text aligned to the frames' time range, the measured facts, and a strict JSON schema to fill.
+5. **Coarse to fine.** The first pass reads the sheets. A second pass on one full-resolution frame or crop runs only when the first pass flags small text, a face near the subtitles, or low confidence.
+6. **Cost.** Results are cached by frame hash + prompt + model. A cheap model does bulk tagging, and a strong model handles reference analysis and QA. Each job has frame and call caps.
+
+How each use case applies this:
+
+| Use | Sampling | What vision answers | What measurement answers |
+|---|---|---|---|
+| Raw talking head | sparse | framing, face position (subtitle safe area), background, on-screen text | pauses, loudness |
+| Reference clips | dense, motion strips per shot | camera movement, composition, typography, style → shot-language summary | cut rhythm, shot durations, palette |
+| Our renders (QA) | exact frames from the shot plan (first, last, text-in) via `renderStill` | layout, overflow, occlusion, style drift | black, frozen, silent, clipping |
+| Asset library | one-time tagging | content tags for search | duration, resolution |
+
+Limits: the model cannot hear, still frames cannot judge easing or motion feel, and events between samples can be missed. Motion feel stays a human call in the Review Room.
+
 ---
 
 ## 3. Decisions Needed From You
 
-| # | Decision | My recommendation | Blocks |
-|---|---|---|---|
-| D1 | Which **STT / LLM / VLM providers** you have API keys for, and whether you need a proxy to reach them | One Chinese-capable STT with word or character timestamps, tested on your footage; one strong LLM; one VLM | Real transcription in slice 1 (mock until then) |
-| D2 | **Sample material** for acceptance tests: one raw talking-head clip of 1–3 min, 2–3 BGM tracks, 1–2 reference clips | Store them outside the repo, e.g. `D:\VibeDeck Samples\`, referenced by an env var | Slice 1 acceptance |
-| D3 | Frontend framework (R1) | Vite + React SPA | Repo skeleton |
-| D4 | UI language | Chinese UI, with all strings in one dictionary so English can be added later | Slice 1 UI |
-| D5 | Default project root on this machine | `D:\VibeDeck Projects` | Slice 1 |
-| D6 | Repo visibility and license | Your call. It is public with no license today, which means all rights reserved | — |
+| # | Decision | Status |
+|---|---|---|
+| D1 | AI providers | **Decided:** develop against mock providers only. The VLM is an **image-input** vision API; no video-input APIs (see R15). Real providers are plugged in later through the adapters |
+| D2 | Sample material for acceptance tests | **Decided:** outside the repo, e.g. `D:\VibeDeck Samples\`, referenced by the `VIBEDECK_SAMPLES` env var |
+| D3 | Frontend framework (R1) | **Decided:** Vite + React SPA |
+| D4 | UI language | **Decided:** Chinese UI, all strings in one dictionary |
+| D5 | Default root for the *video projects* VibeDeck creates (not this code repo) | **Open:** recommended `D:\VibeDeck Projects`, outside the repo |
+| D6 | Repo visibility and license | **Open:** public with no license today (all rights reserved) |
 
 ---
 
@@ -161,3 +182,7 @@ Goal from the plan (§9.1): real footage → project → transcription → delet
 | Date | Decision | Notes |
 |---|---|---|
 | 2026-12-31 | Repo initialized, `main` branch, SSH remote | Plan copied to `docs/plan/` |
+| 2026-12-31 | Recommendations R1–R15 adopted | Overrides the plan where they differ (Vite instead of Next.js, Node 24, `node:sqlite`, shared Remotion runtime, segment render + FFmpeg assembly, frame-based time) |
+| 2026-12-31 | D1: mock providers during development; image-input VLM only | Video understanding is built from frames + FFmpeg measurements (R15) |
+| 2026-12-31 | D2: sample material outside the repo | `VIBEDECK_SAMPLES` env var |
+| 2026-12-31 | D3: Vite + React SPA; D4: Chinese UI | |

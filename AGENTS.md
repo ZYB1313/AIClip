@@ -33,6 +33,8 @@
 ## Engineering Conventions
 
 - **Package manager:** pnpm workspaces. **Language:** TypeScript (strict). **Runtime:** Node 24 LTS.
+- **Frontend:** Vite + React SPA (not Next.js). **UI language:** Chinese, with every UI string in one dictionary module.
+- **AI providers in development:** mock providers only, visibly labelled in the UI and in job records. The VLM adapter takes images + text and returns JSON; never call video-input APIs. Video understanding follows `docs/PREFLIGHT.md` R15.
 - **Contracts:** Zod schemas in `packages/core` are the single source of truth for every project JSON file (`project.json`, `transcript.json`, `timeline.json`, `shot_plan.json`, `reviews.json`, effect `manifest.json`). Validate on every read and write.
 - **Paths:** JSON inside a project stores only paths relative to the project root, or assetId/hash. Project folder names (`01-文案与脚本` … `10-最终成片`) come from one constants module. Test with paths containing spaces and CJK characters.
 - **Binaries:** resolve FFmpeg, ffprobe and Chrome Headless Shell from `vendor/` (dev) or `resources/` (prod), never from system PATH. On Windows, spawn with no console window.
