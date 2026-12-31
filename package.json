@@ -1,0 +1,26 @@
+{
+  "name": "vibedeck",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "packageManager": "pnpm@12.31.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @vibedeck/server --filter @vibedeck/web dev",
+    "dev:server": "pnpm --filter @vibedeck/server dev",
+    "build": "pnpm --filter @vibedeck/web build && pnpm --filter @vibedeck/server build",
+    "start": "node apps/server/dist/server.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "fetch:binaries": "node scripts/fetch-binaries.mjs",
+    "accept:slice1": "tsx scripts/accept/slice1.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.18",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

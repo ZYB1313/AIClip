@@ -1,0 +1,65 @@
+// Shared helpers for acceptance scripts: boot the real server on a random port with isolated config,
+// talk to it over HTTP, and record results.
+import { mkdtempSync, existsSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+
+export const samples = resolve(process.env.VIBEDECK_SAMPLES ?? 'D:\\VibeDeck Samples');
+export const sampleVideo = join(samples, 'talking-head-test.mp4');
+export const sampleBgm = join(samples, 'bgm-test-120bpm.wav');
+
+export async function boot(name: string) {
+  if (!existsSync(sampleVideo)) throw new Error(`missing ${sampleVideo}; run node scripts/make-samples.mjs`);
+  const base = mkdtempSync(join(tmpdir(), `vibedeck-${name}-`));
+  process.env.VIBEDECK_CONFIG_DIR = join(base, 'config');
+  process.env.VIBEDECK_CACHE_DIR = join(base, 'cache');
+  process.env.VIBEDECK_LOG_DIR = join(base, 'logs');
+  process.env.VIBEDECK_PROJECTS_ROOT = process.env.ACCEPT_PROJECTS_ROOT ?? join(samples, '..', 'VibeDeck Projects', '_acceptance');
+  process.env.VIBEDECK_MOCK_FIXTURES = join(samples, 'fixtures');
+  const { ensureDirs } = await import('../../apps/server/src/env');
+  ensureDirs();
+  const { buildApp } = await import('../../apps/server/src/app');
+  const { app, services } = await buildApp();
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  const addr = app.server.address();
+  const port = typeof addr === 'object' && addr ? addr.port : 0;
+  const url = `http://127.0.0.1:${port}`;
+  const api = async <T = any>(method: string, path: string, body?: unknown): Promise<T> => {
+    const res = await fetch(url + path, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+    const j = (await res.json()) as any;
+    if (!res.ok) throw new Error(`${method} ${path} → ${res.status}: ${j.error ?? JSON.stringify(j)}`);
+    return j as T;
+  };
+  const waitJob = async (job: { id: string }) => {
+    const done = await services.queue.wait(job.id);
+    if (done.status !== 'succeeded') {
+      const logs = services.queue.logs(job.id).map((l) => l.text).join('\n');
+      throw new Error(`job ${done.type} ${done.status}: ${done.error}\n${logs}`);
+    }
+    return done;
+  };
+  return { app, services, url, api, waitJob, close: () => app.close() };
+}
+
+export function ffprobeDuration(file: string): number {
+  const exe = resolve('vendor/bin/win64/ffprobe.exe');
+  return Number(execFileSync(exe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]).toString().trim());
+}
+
+export function ffprobeStreams(file: string): { codec_type: string; width?: number; height?: number }[] {
+  const exe = resolve('vendor/bin/win64/ffprobe.exe');
+  return JSON.parse(execFileSync(exe, ['-v', 'error', '-print_format', 'json', '-show_streams', file]).toString()).streams;
+}
+
+const results: { name: string; ok: boolean; detail: string }[] = [];
+export function check(name: string, ok: boolean, detail = '') {
+  results.push({ name, ok, detail });
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  — ${detail}` : ''}`);
+}
+export function summary(): boolean {
+  const failed = results.filter((r) => !r.ok);
+  console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
+  return failed.length === 0;
+}
+export const ls = (d: string) => (existsSync(d) ? readdirSync(d) : []);
