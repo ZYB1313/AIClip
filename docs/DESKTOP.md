@@ -79,5 +79,5 @@ CI alternative: GitHub Actions `windows-latest` (Rust + MSVC) can run `pnpm run 
 - 发布一个版本：
   1. 把 `tauri.conf.json`、`Cargo.toml`、根 `package.json` 的版本号一起改大。
   2. `node scripts/build-desktop.mjs --notes "更新说明"` → `D:\dev\target\aiclip\release\bundle\nsis\` 里得到 `AIClip_<v>_x64-setup.exe`、`.sig`、`latest.json`。
-  3. `node scripts/publish-release.mjs`：用 GitHub CLI（`gh auth login` 之后）创建 `v<版本>` release 并上传这三个文件；没有 gh 时它会打印网页上传的步骤。
+  3. `node scripts/publish-release.mjs`：用 GitHub CLI（装在 `D:\dev\gh`，`gh auth login` 之后）创建 `v<版本>` release 并上传这三个文件；没有 gh 时它会打印网页上传的步骤。
 - 代理：更新检查读取 `HTTPS_PROXY` / `HTTP_PROXY`。

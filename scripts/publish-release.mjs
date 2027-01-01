@@ -17,8 +17,9 @@ if (!exe || !files.every(existsSync)) throw new Error(`build v${v} first: node s
 const latest = JSON.parse(readFileSync(join(nsis, 'latest.json'), 'utf8'));
 if (latest.version !== v) throw new Error(`latest.json is for ${latest.version}, not ${v}`);
 
-const gh = spawnSync('gh', ['--version'], { shell: true });
-if (gh.status !== 0) {
+// gh from PATH, else the D:-drive install (winget --location D:\dev\gh); AICLIP_GH overrides
+const ghExe = process.env.AICLIP_GH ?? (spawnSync('gh', ['--version'], { shell: true }).status === 0 ? 'gh' : existsSync('D:\\dev\\gh\\gh.exe') ? 'D:\\dev\\gh\\gh.exe' : null);
+if (!ghExe) {
   console.log(`GitHub CLI not found. Publish by hand:
   1. git tag v${v} && git push origin v${v}
   2. Open https://github.com/ZYB1313/AIClip/releases/new?tag=v${v}  (title: AIClip v${v})
@@ -29,5 +30,5 @@ ${files.map((f) => `     ${f}`).join('\n')}`);
 }
 const args = ['release', 'create', `v${v}`, ...files, '--repo', 'ZYB1313/AIClip', '--title', `AIClip v${v}`, '--notes', latest.notes];
 if (process.argv.includes('--draft')) args.push('--draft');
-execFileSync('gh', args, { stdio: 'inherit', cwd: root });
+execFileSync(ghExe, args, { stdio: 'inherit', cwd: root });
 console.log(`published v${v}; installed apps will offer the update on next start`);
