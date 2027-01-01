@@ -1,5 +1,5 @@
 {
-  "name": "vibedeck-project-motion",
+  "name": "aiclip-project-motion",
   "private": true,
   "description": "Motion project of one video. AIClip renders it with its bundled Remotion runtime; run `pnpm install` here only to open it in Remotion Studio yourself.",
   "scripts": { "studio": "remotion studio src/index.ts" },

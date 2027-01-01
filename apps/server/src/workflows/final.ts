@@ -3,7 +3,7 @@
 // burn-in) and a cover frame. Writes 10-最终成片/ and render_report.json.
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { DIRS, FILES, frameToSec, RenderReportSchema, type RenderReport } from '@vibedeck/core';
+import { DIRS, FILES, frameToSec, RenderReportSchema, type RenderReport } from '@aiclip/core';
 import { run, ffmpegPath } from '../bin';
 import { nowIso, readJsonIf, toRel, writeJsonVersioned } from '../fsutil';
 import type { JobContext } from '../jobs';

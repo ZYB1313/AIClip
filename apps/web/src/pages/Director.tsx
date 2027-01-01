@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { DICTIONARY_CATEGORIES, formatTimecode, INTENT_LABELS, INTENTS, type AudioPlan, type Beatmap, type EffectManifest, type Shot, type ShotPlan, type Timeline } from '@vibedeck/core';
+import { DICTIONARY_CATEGORIES, formatTimecode, INTENT_LABELS, INTENTS, type AudioPlan, type Beatmap, type EffectManifest, type Shot, type ShotPlan, type Timeline } from '@aiclip/core';
 import { api, fileUrl, isActive, latestJob, useProject, useProjectEvents } from '../api';
 import { JobLine } from '../components/Jobs';
 import { Waveform } from '../components/Waveform';

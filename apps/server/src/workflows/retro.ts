@@ -3,7 +3,7 @@
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { DIRS, FILES, RetroSchema, type Retro } from '@vibedeck/core';
+import { DIRS, FILES, RetroSchema, type Retro } from '@aiclip/core';
 import type { JobContext } from '../jobs';
 import { newId, nowIso, readJsonIf, writeJsonVersioned } from '../fsutil';
 import type { ProjectHandle } from '../projects';

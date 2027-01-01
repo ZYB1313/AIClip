@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { STYLE_PRESETS } from '@vibedeck/core';
+import { STYLE_PRESETS } from '@aiclip/core';
 import { api, fileUrl, useProjects } from '../api';
 import { zh } from '../i18n/zh';
 import { useUi } from '../store';

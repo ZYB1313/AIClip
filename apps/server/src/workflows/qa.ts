@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { CaptionsFileSchema, DIRS, FILES, formatTimecode, frameToSec, QaCheckSchema, QaReportSchema, type QaFinding, type QaReport, type Shot } from '@vibedeck/core';
+import { CaptionsFileSchema, DIRS, FILES, formatTimecode, frameToSec, QaCheckSchema, QaReportSchema, type QaFinding, type QaReport, type Shot } from '@aiclip/core';
 import type { JobContext } from '../jobs';
 import { newId, nowIso, readJsonIf, toRel, writeJsonVersioned } from '../fsutil';
 import { alphaBox, contactSheet, detectBlack, detectFreeze, grabFrame, loudness, readRgba } from '../media';

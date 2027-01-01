@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatTimecode, type AssetKind, type EffectManifest, type ShotPlan } from '@vibedeck/core';
+import { formatTimecode, type AssetKind, type EffectManifest, type ShotPlan } from '@aiclip/core';
 import { api, fileUrl, useProject, useProjectEvents } from '../api';
 import { zh } from '../i18n/zh';
 import { useUi } from '../store';
@@ -224,7 +224,7 @@ function Rules({ id }: { id: string }) {
     <div className="panel p-3 h-full flex flex-col gap-2">
       <div className="flex items-center gap-2">
         <span className="label !mb-0">{t.agents}</span>
-        <span className="text-xs text-mute">AI 团队每次工作前都会读它。保存时旧版本自动留档（.vibe/versions）。</span>
+        <span className="text-xs text-mute">AI 团队每次工作前都会读它。保存时旧版本自动留档（.aiclip/versions）。</span>
         <span className="flex-1" />
         <button
           className="btn btn-primary btn-sm"

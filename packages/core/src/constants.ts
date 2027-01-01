@@ -10,7 +10,7 @@ export const DIRS = {
   temp: '08-临时文件与缓存',
   review: '09-预览与审片',
   final: '10-最终成片',
-  vibe: '.vibe',
+  state: '.aiclip',
 } as const;
 
 export const PROJECT_TREE: string[] = [
@@ -37,10 +37,10 @@ export const PROJECT_TREE: string[] = [
   `${DIRS.review}/frames`,
   `${DIRS.review}/versions`,
   `${DIRS.final}`,
-  `${DIRS.vibe}/jobs`,
-  `${DIRS.vibe}/logs`,
-  `${DIRS.vibe}/cache`,
-  `${DIRS.vibe}/versions`,
+  `${DIRS.state}/jobs`,
+  `${DIRS.state}/logs`,
+  `${DIRS.state}/cache`,
+  `${DIRS.state}/versions`,
 ];
 
 // Files with a fixed location inside a project (relative, forward slashes).
@@ -63,7 +63,7 @@ export const FILES = {
   qa: `${DIRS.review}/qa.json`,
   retro: `${DIRS.review}/retro.json`,
   renderReport: `${DIRS.final}/render_report.json`,
-  stateDb: `${DIRS.vibe}/state.db`,
+  stateDb: `${DIRS.state}/state.db`,
 } as const;
 
 export const ASPECTS = {

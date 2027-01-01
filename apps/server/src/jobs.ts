@@ -1,7 +1,7 @@
 // SQLite-backed job queue with lanes, progress, logs, retries, cost and SSE fan-out.
 import { EventEmitter } from 'node:events';
-import type { JobEvent, JobRecord, JobStatus, JobType, Source } from '@vibedeck/core';
-import { costOf, type ProviderConfig, type Usage } from '@vibedeck/ai';
+import type { JobEvent, JobRecord, JobStatus, JobType, Source } from '@aiclip/core';
+import { costOf, type ProviderConfig, type Usage } from '@aiclip/ai';
 import { projectDb } from './db';
 import { newId, nowIso } from './fsutil';
 

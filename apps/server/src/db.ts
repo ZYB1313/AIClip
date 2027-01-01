@@ -1,8 +1,8 @@
-// Per-project SQLite (.vibe/state.db): job queue, logs, cache, asset index. Rebuildable; never synced.
+// Per-project SQLite (.aiclip/state.db): job queue, logs, cache, asset index. Rebuildable; never synced.
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { FILES } from '@vibedeck/core';
+import { FILES } from '@aiclip/core';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS jobs (

@@ -42,14 +42,14 @@ export function writeFileAtomic(path: string, data: string | Buffer): void {
 
 /**
  * Validate and write a project JSON artifact. If the file exists, the old copy is kept under
- * `.vibe/versions/<rel path>/<timestamp>.json` so every AI change can be rolled back.
+ * `.aiclip/versions/<rel path>/<timestamp>.json` so every AI change can be rolled back.
  */
 export function writeJsonVersioned<T>(projectRoot: string, rel: string, schema: ZodType<T>, data: T): T {
   const parsed = schema.parse(data);
   const abs = projectPath(projectRoot, rel);
   if (existsSync(abs)) {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const backup = join(projectRoot, '.vibe', 'versions', rel.replace(/[\\/]/g, '__'), `${stamp}.json`);
+    const backup = join(projectRoot, '.aiclip', 'versions', rel.replace(/[\\/]/g, '__'), `${stamp}.json`);
     mkdirSync(dirname(backup), { recursive: true });
     copyFileSync(abs, backup);
   }

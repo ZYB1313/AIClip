@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatTimecode, type Caption, type CutItem, type RoughcutPlan, type Segment, type Timeline, type Transcript, type Word } from '@vibedeck/core';
+import { formatTimecode, type Caption, type CutItem, type RoughcutPlan, type Segment, type Timeline, type Transcript, type Word } from '@aiclip/core';
 import { api, fileUrl, isActive, latestJob, useProject, useProjectEvents } from '../api';
 import { JobLine } from '../components/Jobs';
 import { Waveform } from '../components/Waveform';

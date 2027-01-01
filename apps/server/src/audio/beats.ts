@@ -1,7 +1,7 @@
 // Music analysis in plain TypeScript (PREFLIGHT R7): onset envelope (spectral flux), tempo (autocorrelation
 // with a log-normal prior around 120 BPM), beat tracking (dynamic programming, Ellis 2007), RMS energy and
 // energy-novelty sections snapped to bars. Output fills beatmap.json.
-import type { BeatmapTrack } from '@vibedeck/core';
+import type { BeatmapTrack } from '@aiclip/core';
 import { ffmpegPath, run } from '../bin';
 
 const SR = 22050;

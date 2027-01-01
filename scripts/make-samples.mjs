@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds synthetic test material OUTSIDE the repo (default D:\VibeDeck Samples, or $VIBEDECK_SAMPLES):
+// Builds synthetic test material OUTSIDE the repo (default D:\AIClip Samples, or $AICLIP_SAMPLES):
 //  - talking-head-test.mp4: Windows TTS (zh-CN) speech with designed defects (long pause, filler,
 //    repetition, aborted retake) over a simple "speaker" picture
 //  - fixtures/<sha256>.json: the known script with timings, read by the labelled mock STT provider
@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ffmpeg = join(root, 'vendor', 'bin', 'win64', 'ffmpeg.exe');
 const ffprobe = join(root, 'vendor', 'bin', 'win64', 'ffprobe.exe');
-const out = resolve(process.env.VIBEDECK_SAMPLES ?? 'D:\\VibeDeck Samples');
+const out = resolve(process.env.AICLIP_SAMPLES ?? 'D:\\AIClip Samples');
 const work = join(out, '.work');
 mkdirSync(join(out, 'fixtures'), { recursive: true });
 rmSync(work, { recursive: true, force: true });
@@ -22,7 +22,7 @@ mkdirSync(work, { recursive: true });
 
 // gapAfter: silence after the line (seconds)
 const lines = [
-  { text: '大家好，我是 VibeDeck 的测试主持人。', gapAfter: 2.6 }, // long pause → cut
+  { text: '大家好，我是 AIClip 的测试主持人。', gapAfter: 2.6 }, // long pause → cut
   { text: '今天我们来聊一聊，嗯，AI 剪辑工作台。', gapAfter: 0.45 }, // filler 嗯
   { text: '这个工作台可以，这个工作台可以帮你自动粗剪。', gapAfter: 0.5 }, // repetition
   { text: '它的速度比手工', gapAfter: 0.6 }, // aborted take

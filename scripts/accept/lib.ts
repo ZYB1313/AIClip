@@ -1,22 +1,24 @@
 // Shared helpers for acceptance scripts: boot the real server on a random port with isolated config,
 // talk to it over HTTP, and record results.
-import { mkdtempSync, existsSync, readdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdtempSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-export const samples = resolve(process.env.VIBEDECK_SAMPLES ?? 'D:\\VibeDeck Samples');
+export const samples = resolve(process.env.AICLIP_SAMPLES ?? 'D:\\AIClip Samples');
 export const sampleVideo = join(samples, 'talking-head-test.mp4');
 export const sampleBgm = join(samples, 'bgm-test-120bpm.wav');
 
 export async function boot(name: string) {
   if (!existsSync(sampleVideo)) throw new Error(`missing ${sampleVideo}; run node scripts/make-samples.mjs`);
-  const base = mkdtempSync(join(tmpdir(), `vibedeck-${name}-`));
-  process.env.VIBEDECK_CONFIG_DIR = join(base, 'config');
-  process.env.VIBEDECK_CACHE_DIR = join(base, 'cache');
-  process.env.VIBEDECK_LOG_DIR = join(base, 'logs');
-  process.env.VIBEDECK_PROJECTS_ROOT = process.env.ACCEPT_PROJECTS_ROOT ?? join(samples, '..', 'VibeDeck Projects', '_acceptance');
-  process.env.VIBEDECK_MOCK_FIXTURES = join(samples, 'fixtures');
+  const tmpRoot = join(process.env.AICLIP_DATA_DIR ?? 'D:\\AIClip Data', 'temp', 'acceptance');
+  mkdirSync(tmpRoot, { recursive: true });
+  const base = mkdtempSync(join(tmpRoot, `${name}-`));
+  process.env.AICLIP_TEMP_DIR = join(base, 'tmp');
+  process.env.AICLIP_CONFIG_DIR = join(base, 'config');
+  process.env.AICLIP_CACHE_DIR = join(base, 'cache');
+  process.env.AICLIP_LOG_DIR = join(base, 'logs');
+  process.env.AICLIP_PROJECTS_ROOT = process.env.ACCEPT_PROJECTS_ROOT ?? join(samples, '..', 'AIClip Projects', '_acceptance');
+  process.env.AICLIP_MOCK_FIXTURES = join(samples, 'fixtures');
   const { ensureDirs } = await import('../../apps/server/src/env');
   ensureDirs();
   const { buildApp } = await import('../../apps/server/src/app');
@@ -40,7 +42,8 @@ export async function boot(name: string) {
     }
     return done;
   };
-  return { app, services, url, api, waitJob, close: () => app.close() };
+  // acceptance temp data is throwaway
+  return { app, services, url, api, waitJob, close: async () => { await app.close(); try { (await import('node:fs')).rmSync(join(base, 'tmp'), { recursive: true, force: true }); } catch {} } };
 }
 
 export function ffprobeDuration(file: string): number {

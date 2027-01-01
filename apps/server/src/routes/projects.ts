@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { existsSync } from 'node:fs';
 import { z } from 'zod';
-import { AssetKindSchema, FILES, STYLE_PRESETS } from '@vibedeck/core';
+import { AssetKindSchema, FILES, STYLE_PRESETS } from '@aiclip/core';
 import { ProjectService } from '../projects';
 import { jobProject, type Services } from '../workflows/services';
 

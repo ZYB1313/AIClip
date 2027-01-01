@@ -19,7 +19,7 @@ pnpm build          # builds the web UI into apps/web/dist
 pnpm start          # server on 127.0.0.1, first free port from 4317 upward
 ```
 
-The server prints `VIBEDECK_READY http://127.0.0.1:<port>`. Windows reserves shifting port ranges
+The server prints `AICLIP_READY http://127.0.0.1:<port>`. Windows reserves shifting port ranges
 (see `netsh int ipv4 show excludedportrange protocol=tcp`), so the port is probed upward; in development
 the actual port is written to `.dev-port`.
 
@@ -30,10 +30,10 @@ which proxies `/api` to the port in `.dev-port`).
 
 | What | Where |
 |---|---|
-| App settings | `%APPDATA%\VibeDeck\config.json` (override: `VIBEDECK_CONFIG_DIR`) |
-| API keys | Windows Credential Manager, service `VibeDeck` (dev override: `VIBEDECK_KEY_<PROVIDER_ID>`) |
-| Video projects | `D:\VibeDeck Projects` by default (override: `VIBEDECK_PROJECTS_ROOT` or 设置 page) |
-| Test material | `D:\VibeDeck Samples` (override: `VIBEDECK_SAMPLES`), outside the repo |
+| App settings | `%APPDATA%\AIClip\config.json` (override: `AICLIP_CONFIG_DIR`) |
+| API keys | Windows Credential Manager, service `AIClip` (dev override: `AICLIP_KEY_<PROVIDER_ID>`) |
+| Video projects | `D:\AIClip Projects` by default (override: `AICLIP_PROJECTS_ROOT` or 设置 page) |
+| Test material | `D:\AIClip Samples` (override: `AICLIP_SAMPLES`), outside the repo |
 
 AI providers default to the labelled **mock** provider (PREFLIGHT D1). Real providers are added on the
 设置 page: an OpenAI-compatible endpoint (LLM / VLM / speech-to-text) or Anthropic (LLM / VLM).
@@ -57,4 +57,4 @@ pnpm accept:slice1     # end-to-end acceptance against the real server, FFmpeg a
 ```
 
 Acceptance scripts boot the real server on a random port with an isolated config directory and write
-projects to `D:\VibeDeck Projects\_acceptance\`. Results are recorded in `docs/ACCEPTANCE.md`.
+projects to `D:\AIClip Projects\_acceptance\`. Results are recorded in `docs/ACCEPTANCE.md`.

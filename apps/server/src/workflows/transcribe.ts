@@ -1,13 +1,13 @@
 // transcribe: speech-to-text for every A-roll asset → 01-文案与脚本/transcript.json (cached by media hash).
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { DIRS, FILES, invertRanges, TranscriptSchema, type Segment, type Transcript } from '@vibedeck/core';
-import type { Range } from '@vibedeck/core';
+import { DIRS, FILES, invertRanges, TranscriptSchema, type Segment, type Transcript } from '@aiclip/core';
+import type { Range } from '@aiclip/core';
 import { cacheGet, cachePut, projectDb } from '../db';
 import type { JobContext } from '../jobs';
 import { extractSpeechAudio } from '../media';
 import { nowIso, readJsonIf, writeJsonVersioned } from '../fsutil';
-import { advanceStage } from '@vibedeck/core';
+import { advanceStage } from '@aiclip/core';
 import { gateway, type Services } from './services';
 
 const CHUNK_SEC = 600;
@@ -41,7 +41,7 @@ export function transcribeHandler(s: Services) {
     const existing = readJsonIf(join(h.root, FILES.transcript), TranscriptSchema);
     const segments: Segment[] = [];
     const audioHashes: Record<string, string> = {};
-    const cacheDir = join(h.root, DIRS.vibe, 'cache');
+    const cacheDir = join(h.root, DIRS.state, 'cache');
     mkdirSync(cacheDir, { recursive: true });
     for (let i = 0; i < arolls.length; i++) {
       const a = arolls[i];

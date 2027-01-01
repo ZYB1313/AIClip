@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { AudioPlanSchema, CaptionsFileSchema, FILES, INTENTS, ShotSchema, type Shot } from '@vibedeck/core';
+import { AudioPlanSchema, CaptionsFileSchema, FILES, INTENTS, ShotSchema, type Shot } from '@aiclip/core';
 import { readJsonIf, writeJsonVersioned } from '../fsutil';
 import { loadMusic } from '../workflows/music';
 import { savePlan } from '../workflows/motion';

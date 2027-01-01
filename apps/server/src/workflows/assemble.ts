@@ -3,7 +3,7 @@
 // final = full resolution with loudness normalisation (slice 4).
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CaptionsFileSchema, DIRS, FILES, frameToSec, PreviewManifestSchema, type PreviewManifest, type Shot, type Timeline } from '@vibedeck/core';
+import { CaptionsFileSchema, DIRS, FILES, frameToSec, PreviewManifestSchema, type PreviewManifest, type Shot, type Timeline } from '@aiclip/core';
 import { ffmpeg } from '../bin';
 import { nowIso, readJsonIf, writeJsonVersioned } from '../fsutil';
 import { exportClips, loudness, subtitlesFilter } from '../media';

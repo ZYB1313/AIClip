@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { CaptionsFileSchema, FILES, RoughcutPlanSchema, RoughcutSettingsSchema, TranscriptSchema } from '@vibedeck/core';
+import { CaptionsFileSchema, FILES, RoughcutPlanSchema, RoughcutSettingsSchema, TranscriptSchema } from '@aiclip/core';
 import { newId, nowIso, readJsonIf, writeJsonVersioned } from '../fsutil';
 import { loadPlan, previewTimeline, readTimeline } from '../workflows/roughcut';
 import { jobProject, type Services } from '../workflows/services';

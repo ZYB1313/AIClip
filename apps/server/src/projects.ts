@@ -3,7 +3,7 @@ import { chmodSync, copyFileSync, cpSync, createWriteStream, existsSync, mkdirSy
 import { basename, extname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { Readable } from 'node:stream';
-import { ASPECTS, AssetsFileSchema, DIRS, FILES, PROJECT_TREE, ProjectSchema, type Asset, type AssetKind, type AssetsFile, type Project } from '@vibedeck/core';
+import { ASPECTS, AssetsFileSchema, DIRS, FILES, PROJECT_TREE, ProjectSchema, type Asset, type AssetKind, type AssetsFile, type Project } from '@aiclip/core';
 import { seedDir } from './env';
 import { hashFile, newId, nowIso, projectPath, readJson, toRel, writeFileAtomic, writeJsonVersioned } from './fsutil';
 import { probe } from './media';
@@ -106,7 +106,7 @@ export class ProjectService {
     writeFileSync(join(root, FILES.script), input.script?.trim() ? `${input.script.trim()}\n` : '# 文案与逐字稿\n\n（在这里写口播文案；想到画面时，写在那句话下面的括号里。）\n');
     writeFileSync(join(root, FILES.refsMd), '# 参考资料\n\n| 文件 | 来源 | 片段 | 借鉴 | 避免 | 对应镜头 |\n|---|---|---|---|---|---|\n');
     this.seedMotionProject(root);
-    writeFileSync(join(root, '.gitignore'), '.vibe/\n08-临时文件与缓存/\n02-口播素材/proxies/\n06-动效工程/remotion/node_modules/\n');
+    writeFileSync(join(root, '.gitignore'), '.aiclip/\n08-临时文件与缓存/\n02-口播素材/proxies/\n06-动效工程/remotion/node_modules/\n');
     this.byId.set(project.id, root);
     return { id: project.id, root };
   }
@@ -237,13 +237,13 @@ export class ProjectService {
     return existsSync(p) ? readFileSync(p, 'utf8') : '';
   }
 
-  /** Text files are versioned too: the previous content goes to .vibe/versions/<rel>/<timestamp>. */
+  /** Text files are versioned too: the previous content goes to .aiclip/versions/<rel>/<timestamp>. */
   writeText(h: ProjectHandle, rel: string, text: string) {
     const abs = this.abs(h, rel);
     if (existsSync(abs)) {
       const old = readFileSync(abs, 'utf8');
       if (old === text) return;
-      const dir = join(h.root, DIRS.vibe, 'versions', rel.replace(/[\\/]/g, '__'));
+      const dir = join(h.root, DIRS.state, 'versions', rel.replace(/[\\/]/g, '__'));
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, `${new Date().toISOString().replace(/[:.]/g, '-')}${extname(rel)}`), old);
     }
@@ -251,7 +251,7 @@ export class ProjectService {
   }
 
   textVersions(h: ProjectHandle, rel: string): string[] {
-    const dir = join(h.root, DIRS.vibe, 'versions', rel.replace(/[\\/]/g, '__'));
+    const dir = join(h.root, DIRS.state, 'versions', rel.replace(/[\\/]/g, '__'));
     return existsSync(dir) ? readdirSync(dir).sort() : [];
   }
 }

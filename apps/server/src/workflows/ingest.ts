@@ -1,7 +1,7 @@
 // ingest: proxy, poster, filmstrip, waveform peaks and silence map for every imported asset.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { DIRS } from '@vibedeck/core';
+import { DIRS } from '@aiclip/core';
 import type { JobContext } from '../jobs';
 import { detectSilence, makeFilmstrip, makePeaks, makePoster, makeProxy } from '../media';
 import { toRel } from '../fsutil';

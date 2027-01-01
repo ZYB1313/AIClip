@@ -1,4 +1,4 @@
-import { AiGateway } from '@vibedeck/ai';
+import { AiGateway } from '@aiclip/ai';
 import type { JobProject, JobQueue } from '../jobs';
 import type { ProjectHandle, ProjectService } from '../projects';
 import { aiSettings, getSecret, loadSettings } from '../settings';

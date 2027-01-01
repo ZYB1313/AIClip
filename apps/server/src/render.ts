@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { createRequire } from 'node:module';
-import { DIRS } from '@vibedeck/core';
+import { DIRS } from '@aiclip/core';
 import { env } from './env';
 
 const require = createRequire(join(env.repoRoot, 'apps', 'server', 'package.json'));
@@ -71,7 +71,7 @@ const inflight = new Map<string, Promise<string>>();
 
 export async function bundleProject(projectRoot: string, onProgress?: (p: number) => void): Promise<string> {
   const hash = sourceHash(projectRoot);
-  const out = join(projectRoot, DIRS.vibe, 'cache', 'bundles', hash);
+  const out = join(projectRoot, DIRS.state, 'cache', 'bundles', hash);
   if (existsSync(join(out, 'index.html'))) return out;
   const key = out;
   if (!inflight.has(key)) {

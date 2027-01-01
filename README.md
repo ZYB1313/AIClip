@@ -1,6 +1,6 @@
-# AIClip · VibeDeck
+# AIClip · AIClip
 
-**VibeDeck** is a personal AI editing workbench for Windows. You drag in raw talking-head footage and references. An AI crew then produces reviewable project files and previews for the rough cut, music, storyboard, motion graphics and review. You approve at three gates: rough cut, storyboard and final cut.
+**AIClip** is a personal AI editing workbench for Windows. You drag in raw talking-head footage and references. An AI crew then produces reviewable project files and previews for the rough cut, music, storyboard, motion graphics and review. You approve at three gates: rough cut, storyboard and final cut.
 
 It follows the "Vibe Motion" method: directing AI in natural language to make videos with code (FFmpeg + Remotion) inside a project folder that is the source of truth, rather than having AI operate editing software.
 
@@ -8,7 +8,7 @@ It follows the "Vibe Motion" method: directing AI in natural language to make vi
 
 **Preparation.** There is no code yet. The plan has been reviewed and the open decisions are listed.
 
-- Full plan: [`docs/plan/vibedeck-plan-en.md`](docs/plan/vibedeck-plan-en.md)
+- Full plan: [`docs/plan/aiclip-plan-en.md`](docs/plan/aiclip-plan-en.md)
 - Preflight review, decisions and slice 1 breakdown: [`docs/PREFLIGHT.md`](docs/PREFLIGHT.md)
 - Rules for coding AIs: [`AGENTS.md`](AGENTS.md)
 

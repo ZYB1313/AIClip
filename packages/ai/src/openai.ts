@@ -2,7 +2,7 @@
 // exposes these endpoints; base URL and model ids come from settings.
 import { openAsBlob, readFileSync } from 'node:fs';
 import { basename } from 'node:path';
-import type { Segment } from '@vibedeck/core';
+import type { Segment } from '@aiclip/core';
 import { dispatcherFor, fetchRetry } from './http';
 import { parseWith, repairPrompt } from './json';
 import { spreadWords } from './mock';

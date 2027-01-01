@@ -6,7 +6,7 @@ import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { ZodError } from 'zod';
-import type { JobEvent } from '@vibedeck/core';
+import type { JobEvent } from '@aiclip/core';
 import { env } from './env';
 import { JobQueue } from './jobs';
 import { ProjectService } from './projects';
@@ -23,7 +23,7 @@ export interface App {
   services: Services;
 }
 
-const COOKIE = 'vd_session';
+const COOKIE = 'aiclip_session';
 
 export async function buildApp(opts: { logger?: boolean } = {}): Promise<App> {
   const settings = loadSettings();
@@ -48,7 +48,7 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<App> {
       }
       return;
     }
-    if (req.cookies[COOKIE] === env.token || req.headers['x-vibedeck-token'] === env.token || q.k === env.token) return;
+    if (req.cookies[COOKIE] === env.token || req.headers['x-aiclip-token'] === env.token || q.k === env.token) return;
     return reply.code(401).send({ error: 'unauthorized' });
   });
 
@@ -59,7 +59,7 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<App> {
     return reply.code(code).send({ error: err.message });
   });
 
-  app.get('/health', async () => ({ ok: true, name: 'vibedeck', pid: process.pid }));
+  app.get('/health', async () => ({ ok: true, name: 'aiclip', pid: process.pid }));
 
   // --- jobs
   app.get('/api/jobs/:jobId', async (req) => {
@@ -101,7 +101,7 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<App> {
   // --- SPA
   app.get('/*', async (req, reply) => {
     if (req.url.startsWith('/api/')) return reply.code(404).send({ error: 'not found' });
-    if (!existsSync(join(env.webDir, 'index.html'))) return reply.type('text/plain').send('VibeDeck server is running. Build the web UI (pnpm build) or use the Vite dev server.');
+    if (!existsSync(join(env.webDir, 'index.html'))) return reply.type('text/plain').send('AIClip server is running. Build the web UI (pnpm build) or use the Vite dev server.');
     const path = (req.params as { '*': string })['*'];
     if (path && existsSync(join(env.webDir, path))) return reply.sendFile(path, env.webDir);
     return reply.sendFile('index.html', env.webDir);

@@ -24,7 +24,7 @@ process.on('SIGTERM', () => void shutdown('SIGTERM'));
 if (env.isProd) process.stdin.on('end', () => void shutdown('parent exited')).resume();
 
 // Windows reserves shifting port ranges (Hyper-V/WinNAT); probe upward from the preferred port.
-const strict = process.env.VIBEDECK_PORT_STRICT === '1';
+const strict = process.env.AICLIP_PORT_STRICT === '1';
 let port = env.port;
 for (let attempt = 0; ; attempt++) {
   try {
@@ -38,4 +38,4 @@ for (let attempt = 0; ; attempt++) {
 }
 setMediaBase(`http://${env.host}:${port}`);
 if (!env.isProd) writeFileSync(join(env.repoRoot, '.dev-port'), String(port));
-console.log(`VIBEDECK_READY http://${env.host}:${port}`);
+console.log(`AICLIP_READY http://${env.host}:${port}`);

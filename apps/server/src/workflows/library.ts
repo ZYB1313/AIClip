@@ -1,9 +1,9 @@
 // Effect library across projects (plan §6.8): good custom shots are promoted as *candidates* into
-// %APPDATA%\VibeDeck\library\effects; a human approves them into the library; new projects get the
+// %APPDATA%\AIClip\library\effects; a human approves them into the library; new projects get the
 // approved ones. Every project keeps an effects/index.ts registry generated from its manifests.
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { EffectManifestSchema, type EffectManifest } from '@vibedeck/core';
+import { EffectManifestSchema, type EffectManifest } from '@aiclip/core';
 import { env } from '../env';
 import type { ProjectHandle } from '../projects';
 import { motionRoot } from '../render';
