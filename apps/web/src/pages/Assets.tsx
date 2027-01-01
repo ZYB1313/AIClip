@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatTimecode, type AssetKind, type EffectManifest, type ShotPlan } from '@aiclip/core';
-import { api, fileUrl, useProject, useProjectEvents } from '../api';
+import { FILES, formatTimecode, type Asset, type AssetKind, type EffectManifest, type ShotPlan } from '@aiclip/core';
+import { api, fileUrl, isActive, latestJob, useProject, useProjectEvents } from '../api';
+import { JobLine } from '../components/Jobs';
 import { zh } from '../i18n/zh';
 import { useUi } from '../store';
 
@@ -45,7 +46,8 @@ function Files({ id }: { id: string }) {
     if (!files?.length) return;
     const fd = new FormData();
     if (kind) fd.append('kind', kind);
-    for (const f of Array.from(files)) fd.append('file', f, f.name);
+    // natural file-name order (录音1, 录音2 … 录音10), so several voice recordings arrive in speaking order
+    for (const f of Array.from(files).sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true }))) fd.append('file', f, f.name);
     try {
       await fetch(`/api/projects/${id}/assets`, { method: 'POST', body: fd }).then((r) => (r.ok ? r.json() : r.json().then((j) => Promise.reject(new Error(j.error)))));
       void qc.invalidateQueries({ queryKey: ['project', id] });
@@ -54,6 +56,11 @@ function Files({ id }: { id: string }) {
     }
   };
   return (
+    <div className="space-y-3">
+    <div className="grid gap-3" style={{ gridTemplateColumns: 'minmax(320px, 1fr) minmax(360px, 1.2fr)' }}>
+      <VoiceOrder id={id} assets={assets} />
+      <TtsPanel id={id} jobs={data?.jobs} />
+    </div>
     <div className="panel">
       <div
         className="p-3 flex items-center gap-2 border-b border-line"
@@ -117,6 +124,156 @@ function Files({ id }: { id: string }) {
       </table>
       {!assets.length && <div className="p-6 text-mute text-sm">还没有素材。</div>}
     </div>
+    </div>
+  );
+}
+
+/** A-roll order: the rough cut joins voice recordings in this order. Drag, arrows, or one-click sorts. */
+function VoiceOrder({ id, assets }: { id: string; assets: Asset[] }) {
+  const qc = useQueryClient();
+  const notify = useUi((s) => s.notify);
+  const arolls = [...assets].filter((a) => a.kind === 'aroll').sort((a, b) => a.order - b.order);
+  const [drag, setDrag] = useState<number | null>(null);
+  const save = async (list: Asset[]) => {
+    try {
+      const res = await api<{ assets: Asset[] }>('POST', `/api/projects/${id}/assets/reorder`, { ids: list.map((a) => a.id) });
+      qc.setQueryData(['project', id], (old: object | undefined) => (old ? { ...old, assets: res.assets } : old));
+      void qc.invalidateQueries({ queryKey: ['roughcut', id] });
+      notify(t.orderSaved);
+    } catch (e) {
+      notify((e as Error).message, 'error');
+    }
+  };
+  const move = (from: number, to: number) => {
+    if (to < 0 || to >= arolls.length || from === to) return;
+    const next = arolls.slice();
+    const [x] = next.splice(from, 1);
+    next.splice(to, 0, x);
+    void save(next);
+  };
+  const byName = (a: Asset, b: Asset) => a.originalName.localeCompare(b.originalName, 'zh-CN', { numeric: true });
+  return (
+    <section className="panel p-3 space-y-2">
+      <div className="flex items-center gap-1">
+        <span className="h-title mr-2">{t.voiceOrder}</span>
+        <span className="text-[11px] text-mute">{arolls.length}</span>
+        <span className="flex-1" />
+        <button className="btn btn-sm" disabled={arolls.length < 2} onClick={() => void save(arolls.slice().sort(byName))}>
+          {t.sortName}
+        </button>
+        <button className="btn btn-sm" disabled={arolls.length < 2} onClick={() => void save(arolls.slice().sort((a, b) => a.importedAt.localeCompare(b.importedAt)))}>
+          {t.sortTime}
+        </button>
+        <button className="btn btn-sm" disabled={arolls.length < 2} onClick={() => void save(arolls.slice().reverse())}>
+          {t.sortReverse}
+        </button>
+      </div>
+      <div className="text-[11px] text-mute">{t.voiceOrderHint}</div>
+      <ol className="space-y-1 max-h-64 overflow-auto">
+        {arolls.map((a, i) => (
+          <li
+            key={a.id}
+            draggable
+            onDragStart={() => setDrag(i)}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={() => {
+              if (drag !== null) move(drag, i);
+              setDrag(null);
+            }}
+            className={`flex items-center gap-2 px-2 py-1 bg-panel2 border border-line text-xs cursor-grab ${drag === i ? 'opacity-50' : ''}`}
+          >
+            <span className="font-mono text-mute w-5 text-right">{i + 1}</span>
+            <span className="text-faint">⋮⋮</span>
+            <span className="flex-1 truncate text-ink" title={a.originalName}>
+              {a.originalName}
+            </span>
+            {a.tags.includes('AI口播') || /^AI口播_/.test(a.originalName) ? <span className="chip">AI</span> : null}
+            <span className="font-mono text-mute">{formatTimecode(a.probe.duration)}</span>
+            <button className="text-mute hover:text-ink px-1" title={t.up} disabled={i === 0} onClick={() => move(i, i - 1)}>
+              ↑
+            </button>
+            <button className="text-mute hover:text-ink px-1" title={t.down} disabled={i === arolls.length - 1} onClick={() => move(i, i + 1)}>
+              ↓
+            </button>
+          </li>
+        ))}
+        {!arolls.length && <li className="text-mute text-xs py-2">{zh.roughcut.noVoice}</li>}
+      </ol>
+    </section>
+  );
+}
+
+/** Text → AI voice-over. */
+function TtsPanel({ id, jobs }: { id: string; jobs?: Parameters<typeof latestJob>[0] }) {
+  const notify = useUi((s) => s.notify);
+  const qc = useQueryClient();
+  const { data: info } = useQuery({ queryKey: ['tts-info'], queryFn: () => api<{ provider: string; mock: boolean; model: string; voice: string; voices: string[] }>('GET', '/api/tts/info') });
+  const [text, setText] = useState('');
+  const [voice, setVoice] = useState('');
+  const [speed, setSpeed] = useState(1);
+  const [gap, setGap] = useState(280);
+  const [replace, setReplace] = useState(true);
+  const job = latestJob(jobs, 'tts');
+  const loadScript = async () => {
+    const r = await api<{ text: string }>('GET', `/api/projects/${id}/text?path=${encodeURIComponent(FILES.script)}`).catch(() => ({ text: '' }));
+    setText(r.text);
+  };
+  const go = async () => {
+    try {
+      await api('POST', `/api/projects/${id}/tts`, { text: text.trim() || undefined, voice: voice || undefined, speed, gapMs: gap, replace });
+      void qc.invalidateQueries({ queryKey: ['project', id] });
+    } catch (e) {
+      notify((e as Error).message, 'error');
+    }
+  };
+  return (
+    <section className="panel p-3 space-y-2">
+      <div className="flex items-center gap-2">
+        <span className="h-title">{t.tts}</span>
+        {info && <span className={`chip ${info.mock ? 'border-warn text-warn' : ''}`}>{info.mock ? zh.common.mockBadge : `${info.provider} · ${info.model}`}</span>}
+        <span className="flex-1" />
+        <button className="btn btn-sm" onClick={() => void loadScript()}>
+          {t.ttsFromScript}
+        </button>
+      </div>
+      <div className="text-[11px] text-mute">{t.ttsHint}</div>
+      {info?.mock && <div className="text-[11px] text-warn">{t.ttsMock}</div>}
+      <textarea className="textarea h-28 text-[13px]" placeholder={t.ttsText} value={text} onChange={(e) => setText(e.target.value)} />
+      <div className="grid grid-cols-[1fr_1fr_1fr] gap-2 items-end text-xs">
+        <label>
+          <span className="label">{t.ttsVoice}</span>
+          <input className="input" list="tts-voices" placeholder={info?.voice || '默认'} value={voice} onChange={(e) => setVoice(e.target.value)} />
+          <datalist id="tts-voices">
+            {info?.voices.map((v) => (
+              <option key={v} value={v} />
+            ))}
+          </datalist>
+        </label>
+        <label>
+          <span className="label">
+            {t.ttsSpeed} {speed.toFixed(2)}×
+          </span>
+          <input type="range" className="w-full accent-[var(--color-accent)]" min={0.5} max={2} step={0.05} value={speed} onChange={(e) => setSpeed(Number(e.target.value))} />
+        </label>
+        <label>
+          <span className="label">{t.ttsGap}</span>
+          <input className="input" type="number" min={0} max={1500} step={20} value={gap} onChange={(e) => setGap(Number(e.target.value))} />
+        </label>
+      </div>
+      <label className="flex items-center gap-2 text-xs text-mute">
+        <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
+        {t.ttsReplace}
+      </label>
+      <div className="flex items-center gap-2">
+        <button className="btn btn-primary" disabled={isActive(job)} onClick={() => void go()}>
+          {t.ttsStart}
+        </button>
+        <span className="text-[11px] text-mute">
+          {text.trim().length} {t.ttsChars}
+        </span>
+      </div>
+      <JobLine job={job} />
+    </section>
   );
 }
 

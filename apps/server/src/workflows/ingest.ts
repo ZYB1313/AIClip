@@ -35,6 +35,11 @@ export function ingestHandler(s: Services) {
         out.filmstripFrames = await makeFilmstrip(proxy, strip, p);
         out.filmstripPath = toRel(h.root, strip);
         step(0.8, '缩略图');
+      } else if (asset.kind === 'aroll' && p.hasAudio) {
+        // voice-only recording: an audio proxy (AAC in MP4) lets the rough-cut player and drafts use it like footage
+        const proxy = join(proxies, `${asset.id}.mp4`);
+        await makeProxy(src, proxy, p, project.fps, (x) => step(x * 0.5, '生成音频代理'));
+        out.proxyPath = toRel(h.root, proxy);
       } else if (!p.hasAudio && asset.kind !== 'bgm' && asset.kind !== 'sfx') {
         const poster = join(proxies, `${asset.id}.poster.jpg`);
         await makePoster(src, poster, { ...p, duration: 0 });

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatTimecode, type Caption, type CutItem, type RoughcutPlan, type Segment, type Timeline, type Transcript, type Word } from '@aiclip/core';
+import { formatTimecode, normalizeOrder, type Caption, type CutItem, type RoughcutPlan, type Segment, type Timeline, type Transcript, type Word } from '@aiclip/core';
 import { api, fileUrl, isActive, latestJob, useProject, useProjectEvents } from '../api';
 import { JobLine } from '../components/Jobs';
 import { Waveform } from '../components/Waveform';
@@ -64,25 +64,37 @@ export function RoughCut() {
     [tl, fps],
   );
 
-  // ---- playback that skips removed ranges in "cut" mode
+  // ---- playback in "cut" mode follows the timeline clip by clip (handles reordered and repeated sentences)
+  const clipIdx = useRef(-1);
+  const resume = useRef<{ t: number; play: boolean } | null>(null);
   useEffect(() => {
     let raf = 0;
     const tick = () => {
       const v = video.current;
       if (v && asset) {
         setNow(v.currentTime);
-        if (mode === 'cut' && !v.paused && clips.length) {
+        if (mode === 'cut' && !v.paused && clips.length && !resume.current) {
           const cur = v.currentTime;
-          const mine = clips.filter((c) => c.assetId === asset.id);
-          const inside = mine.find((c) => cur >= c.srcIn - 0.02 && cur < c.srcOut);
-          if (!inside) {
-            const next = mine.find((c) => c.srcIn > cur);
-            if (next) v.currentTime = next.srcIn;
-            else {
-              const idx = arolls.findIndex((a) => a.id === asset.id);
-              const nextAsset = arolls.slice(idx + 1).find((a) => clips.some((c) => c.assetId === a.id));
-              if (nextAsset) setAssetId(nextAsset.id);
+          let i = clipIdx.current;
+          const c = clips[i];
+          const valid = c && c.assetId === asset.id && cur >= c.srcIn - 0.08 && cur < c.srcOut + 0.08;
+          if (!valid) {
+            i = clips.findIndex((x) => x.assetId === asset.id && cur >= x.srcIn - 0.02 && cur < x.srcOut);
+            if (i < 0) {
+              i = clips.findIndex((x) => x.assetId === asset.id && x.srcIn > cur);
+              if (i >= 0) v.currentTime = clips[i].srcIn;
               else v.pause();
+            }
+            clipIdx.current = i;
+          } else if (cur >= c.srcOut - 0.01) {
+            const n = clips[i + 1];
+            if (!n) v.pause();
+            else {
+              clipIdx.current = i + 1;
+              if (n.assetId !== asset.id) {
+                resume.current = { t: n.srcIn, play: true };
+                setAssetId(n.assetId);
+              } else v.currentTime = n.srcIn;
             }
           }
         }
@@ -93,11 +105,24 @@ export function RoughCut() {
     return () => cancelAnimationFrame(raf);
   }, [mode, clips, asset, arolls]);
 
-  const seek = (sec: number, aid = asset?.id) => {
-    if (aid && aid !== asset?.id) setAssetId(aid);
+  const seek = (sec: number, aid = asset?.id, clipHint = -1) => {
+    clipIdx.current = clipHint;
+    if (aid && aid !== asset?.id) {
+      resume.current = { t: Math.max(0, sec), play: false };
+      setAssetId(aid);
+      return;
+    }
     requestAnimationFrame(() => {
       if (video.current) video.current.currentTime = Math.max(0, sec);
     });
+  };
+  const onLoaded = () => {
+    const v = video.current;
+    const r = resume.current;
+    if (!v || !r) return;
+    v.currentTime = r.t;
+    resume.current = null;
+    if (r.play) void v.play().catch(() => undefined);
   };
 
   const tlNow = useMemo(() => {
@@ -165,6 +190,58 @@ export function RoughCut() {
     window.getSelection()?.removeAllRanges();
   };
 
+  // ---- sentence arrangement (split / reorder / hook)
+  const segments = transcript?.segments ?? [];
+  const arrangement = plan?.arrangement;
+  const order = useMemo(() => (arrangement?.order.length ? normalizeOrder(segments, arrangement.order) : segments.map((x) => x.id)), [arrangement, segments]);
+  const hooks = arrangement?.hooks ?? [];
+  const rows = useMemo(() => {
+    const seen = new Map<string, number>();
+    return order.map((sid, k) => {
+      const nth = seen.get(sid) ?? 0;
+      seen.set(sid, nth + 1);
+      return { seg: segments.find((x) => x.id === sid)!, k, nth, hook: k < hooks.length && hooks[k] === sid };
+    }).filter((r) => r.seg);
+  }, [order, segments, hooks]);
+  const arrange = (next: string[], nextHooks: string[], note = '手动调整') => void edit({ arrangement: { order: next, hooks: nextHooks.filter((h, i) => next[i] === h), note } });
+  const hookCount = rows.filter((r) => r.hook).length;
+  const moveRow = (k: number, to: number) => {
+    if (to < hookCount && k >= hookCount) to = hookCount; // hooks stay on top
+    if (to < 0 || to >= order.length) return;
+    const next = order.slice();
+    const [x] = next.splice(k, 1);
+    next.splice(to, 0, x);
+    arrange(next, hooks.slice(0, hookCount));
+  };
+  const toFront = (k: number) => {
+    const next = order.slice();
+    const [x] = next.splice(k, 1);
+    next.splice(hookCount, 0, x);
+    arrange(next, hooks.slice(0, hookCount));
+  };
+  const copyFront = (sid: string) => arrange([sid, ...order], [sid, ...hooks.slice(0, hookCount)], '手动爆点前置');
+  const removeRow = (k: number) => {
+    const next = order.filter((_, i) => i !== k);
+    arrange(next, hooks.slice(0, hookCount).filter((_, i) => i !== k));
+  };
+  /** first timeline clip of the nth appearance of a segment */
+  const clipOf = (seg: Segment, nth: number) => {
+    const idx = clips.map((c, i) => (c.assetId === seg.assetId && c.srcOut > seg.start && c.srcIn < seg.end ? i : -1)).filter((i) => i >= 0);
+    const groups: number[][] = [];
+    for (const i of idx) {
+      const g = groups[groups.length - 1];
+      if (g && i === g[g.length - 1] + 1) g.push(i);
+      else groups.push([i]);
+    }
+    return groups[nth]?.[0] ?? -1;
+  };
+  const PACES = {
+    tight: { handleMs: 60, pauseKeepMs: 180, maxGapMs: 350 },
+    normal: { handleMs: 80, pauseKeepMs: 300, maxGapMs: 800 },
+    relaxed: { handleMs: 120, pauseKeepMs: 450, maxGapMs: 0 },
+  } as const;
+  const paceNow = plan ? (Object.entries(PACES).find(([, v]) => v.handleMs === plan.settings.handleMs && v.pauseKeepMs === plan.settings.pauseKeepMs && v.maxGapMs === (plan.settings.maxGapMs ?? 0))?.[0] ?? '') : '';
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input,textarea,select')) return;
@@ -202,6 +279,7 @@ export function RoughCut() {
   const jPlan = latestJob(jobs, 'roughcut_plan');
   const jIngest = latestJob(jobs, 'ingest');
   const jApply = latestJob(jobs, 'roughcut_apply');
+  const jArrange = latestJob(jobs, 'roughcut_arrange');
   const jExport = latestJob(jobs, 'roughcut_export');
   const sel = plan?.items.find((i) => i.id === selected);
   const durRaw = arolls.reduce((s, a) => s + a.probe.duration, 0);
@@ -274,14 +352,67 @@ export function RoughCut() {
           </button>
         </div>
         <div ref={transcriptBox} className="flex-1 overflow-auto p-3 leading-7 text-[14px] select-text">
-          {!transcript && <div className="text-mute">{t.noTranscript}</div>}
+          {!transcript && (
+            <div className="text-mute space-y-2">
+              <div>{arolls.length ? t.noTranscript : t.noVoice}</div>
+              {!arolls.length && (
+                <Link className="btn btn-sm" to={`/p/${id}/assets`}>
+                  {t.goTts}
+                </Link>
+              )}
+            </div>
+          )}
           {transcript && !plan && <div className="text-mute mb-3">{t.noPlan}</div>}
-          {transcript?.segments.map((seg) => (
-            <div key={seg.id} className="flex gap-3 py-1 hover:bg-panel2/40 rounded">
-              <button className="text-[11px] text-mute w-12 shrink-0 text-right pt-1 font-mono" onClick={() => seek(seg.start, seg.assetId)}>
-                {formatTimecode(seg.start, 0)}
+          {transcript && arrangement && (
+            <div className="mb-2 px-2 py-1.5 text-[11px] border border-primary/40 bg-primary/5 flex items-center gap-2">
+              <span className="chip border-primary text-primary">{t.arranged}</span>
+              <span className="flex-1 text-mute truncate" title={arrangement.note}>
+                {arrangement.note}
+                {arrangement.source?.mock ? ` · ${zh.common.mockBadge}` : ''}
+              </span>
+              {!locked && (
+                <button className="btn btn-sm" onClick={() => void edit({ arrangement: null })}>
+                  {t.resetOrder}
+                </button>
+              )}
+            </div>
+          )}
+          {transcript &&
+            rows.map(({ seg, k, nth, hook }) => (
+            <div key={`${seg.id}_${k}`} className={`group flex gap-3 py-1 hover:bg-panel2/40 rounded ${hook ? 'border-l-2 border-accent pl-1 bg-accent/5' : ''}`}>
+              <button className="text-[11px] text-mute w-12 shrink-0 text-right pt-1 font-mono" onClick={() => seek(seg.start, seg.assetId, clipOf(seg, nth))}>
+                {hook ? <span className="text-accent">{t.hookBadge}</span> : formatTimecode(seg.start, 0)}
               </button>
-              <div className="flex-1">
+              <div className="flex-1 relative">
+                {plan && !locked && (
+                  <span className="absolute -top-1 right-0 hidden group-hover:flex gap-0.5 bg-panel border border-line px-1 z-10 text-[11px]">
+                    {arrangement && (
+                      <>
+                        <button className="px-1 text-mute hover:text-ink" title={t.moveUp} onClick={() => moveRow(k, k - 1)}>
+                          ↑
+                        </button>
+                        <button className="px-1 text-mute hover:text-ink" title={t.moveDown} onClick={() => moveRow(k, k + 1)}>
+                          ↓
+                        </button>
+                      </>
+                    )}
+                    {!hook && (
+                      <button className="px-1 text-mute hover:text-ink" title={t.toFront} onClick={() => toFront(k)}>
+                        ⤒
+                      </button>
+                    )}
+                    {!hook && (
+                      <button className="px-1 text-mute hover:text-accent" title={t.copyFront} onClick={() => copyFront(seg.id)}>
+                        ⧉
+                      </button>
+                    )}
+                    {order.filter((x) => x === seg.id).length > 1 && (
+                      <button className="px-1 text-mute hover:text-danger" title={t.removeOcc} onClick={() => removeRow(k)}>
+                        ✕
+                      </button>
+                    )}
+                  </span>
+                )}
                 {seg.words.map((w, wi) => {
                   const it = itemFor(seg, w);
                   const pause = plan?.items.find((i) => i.kind === 'pause' && i.assetId === seg.assetId && Math.abs(i.start - w.end) < 0.02);
@@ -298,7 +429,7 @@ export function RoughCut() {
                         className={`cursor-pointer rounded-sm ${cls} ${active ? 'outline outline-1 outline-accent' : ''} ${it && it.id === selected ? 'ring-1 ring-ink' : ''}`}
                         onClick={() => {
                           if (window.getSelection()?.isCollapsed === false) return;
-                          seek(w.start, seg.assetId);
+                          seek(w.start, seg.assetId, clipOf(seg, nth));
                           setSelected(it?.id ?? null);
                         }}
                       >
@@ -351,7 +482,7 @@ export function RoughCut() {
         </div>
         <div className="flex-1 min-h-0 bg-black flex items-center justify-center relative">
           {asset?.proxyPath ? (
-            <video ref={video} key={asset.id} src={fileUrl(id, asset.proxyPath)} className="max-w-full max-h-full" controls preload="auto" />
+            <video ref={video} key={asset.id} src={fileUrl(id, asset.proxyPath)} className="max-w-full max-h-full" controls preload="auto" onLoadedMetadata={onLoaded} />
           ) : (
             <div className="text-mute text-xs">{isActive(jIngest) ? `${zh.jobType.ingest}… ${Math.round((jIngest?.progress ?? 0) * 100)}%` : t.noTranscript}</div>
           )}
@@ -373,6 +504,7 @@ export function RoughCut() {
             <JobLine job={jIngest} />
             <JobLine job={jTranscribe} />
             <JobLine job={jPlan} />
+            <JobLine job={jArrange} />
             <JobLine job={jApply} />
             <JobLine job={jExport} />
           </div>
@@ -384,6 +516,37 @@ export function RoughCut() {
               {plan ? t.replan : t.plan}
             </button>
           </div>
+          {plan && transcript && (
+            <div className="panel bg-panel2 p-2.5 space-y-2 text-xs">
+              <div className="label !mb-0">{t.tricks}</div>
+              <div className="flex items-center gap-1">
+                <span className="text-mute w-8">{t.pace}</span>
+                {(Object.keys(PACES) as (keyof typeof PACES)[]).map((k) => (
+                  <button key={k} className={`btn btn-sm ${paceNow === k ? 'border-primary text-ink' : ''}`} disabled={locked} onClick={() => void edit({ settings: PACES[k] })}>
+                    {t.paces[k]}
+                  </button>
+                ))}
+              </div>
+              <div className="text-[10px] text-faint">{t.paceHint}</div>
+              <div className="flex flex-wrap gap-1">
+                <button className="btn btn-sm btn-accent" title={t.hookHint} disabled={locked || isActive(jArrange)} onClick={() => void start('/roughcut/arrange', { op: 'hook', mode: 'copy', instruction })}>
+                  ⚡ {t.hook}
+                </button>
+                <button className="btn btn-sm" disabled={locked || isActive(jArrange)} onClick={() => void start('/roughcut/arrange', { op: 'hook', mode: 'move', instruction })}>
+                  {t.hookMove}
+                </button>
+                <button className="btn btn-sm" title={t.restructureHint} disabled={locked || isActive(jArrange)} onClick={() => void start('/roughcut/arrange', { op: 'restructure', mode: 'copy', instruction })}>
+                  {t.restructure}
+                </button>
+                {arrangement && (
+                  <button className="btn btn-sm" disabled={locked} onClick={() => void edit({ arrangement: null })}>
+                    {t.resetOrder}
+                  </button>
+                )}
+              </div>
+              <div className="text-[10px] text-faint">{t.hookHint}。逐字稿里悬停某句，可以 ⤒ 提到开头、⧉ 复制到开头当钩子。</div>
+            </div>
+          )}
           <label className="block">
             <span className="label">{t.instruction}</span>
             <textarea className="textarea h-16" value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder={t.instructionPh} />
@@ -432,11 +595,12 @@ export function RoughCut() {
                     ['handleMs', t.handle],
                     ['maxPauseMs', t.maxPause],
                     ['pauseKeepMs', t.pauseKeep],
+                    ['maxGapMs', t.maxGap],
                   ] as const
                 ).map(([k, label]) => (
                   <label key={k} className="flex items-center gap-2">
                     <span className="w-32 text-mute">{label}</span>
-                    <input className="input h-7" type="number" disabled={locked} defaultValue={plan.settings[k]} onBlur={(e) => void edit({ settings: { [k]: Number(e.target.value) } })} />
+                    <input key={`${k}_${plan.settings[k] ?? 0}`} className="input h-7" type="number" disabled={locked} defaultValue={plan.settings[k] ?? 0} onBlur={(e) => void edit({ settings: { [k]: Number(e.target.value) } })} />
                   </label>
                 ))}
               </div>

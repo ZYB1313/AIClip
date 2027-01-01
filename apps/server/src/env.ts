@@ -1,6 +1,6 @@
 // Runtime paths. Production (Tauri sidecar) passes everything through environment variables;
 // development falls back to the repository layout. Binaries are never taken from PATH.
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
@@ -39,7 +39,19 @@ export const env = {
   tempDir: resolve(process.env.AICLIP_TEMP_DIR ?? join(dataRoot, 'temp')),
   projectsRootDefault: resolve(process.env.AICLIP_PROJECTS_ROOT ?? 'D:\\AIClip Projects'),
   webDir: resolve(process.env.AICLIP_WEB_DIR ?? join(repoRoot, 'apps', 'web', 'dist')),
+  /** app version: passed by the desktop shell, else the repository's package.json */
+  appVersion: process.env.AICLIP_APP_VERSION ?? repoVersion(),
+  /** update manifest published with every GitHub release (same URL the Tauri updater uses) */
+  updateFeed: process.env.AICLIP_UPDATE_URL ?? 'https://github.com/ZYB1313/AIClip/releases/latest/download/latest.json',
 };
+
+function repoVersion(): string {
+  try {
+    return (JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')) as { version?: string }).version ?? '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
+}
 
 // Development convenience: the labelled mock STT reads known scripts of the synthetic samples.
 if (!env.isProd && !process.env.AICLIP_MOCK_FIXTURES) {

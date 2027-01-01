@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Segment } from '@aiclip/core';
-import { emptyUsage, type AiResult, type JsonRequest, type LlmProvider, type SttProvider, type SttRequest } from './types';
+import { emptyUsage, type AiResult, type JsonRequest, type LlmProvider, type SttProvider, type SttRequest, type TtsProvider, type TtsRequest } from './types';
 
 const MOCK_SOURCE = (model: string) => ({ provider: 'mock', model, mock: true });
 
@@ -59,6 +59,8 @@ export function spreadWords(text: string, start: number, end: number, idPrefix: 
 export class MockStt implements SttProvider {
   readonly id = 'mock';
   readonly mock = true;
+  /** the mock reads whole files (fixtures are keyed by media hash) */
+  readonly chunking = { maxSec: Number.POSITIVE_INFINITY, format: 'flac' as const };
   model = 'placeholder';
   constructor(private fixturesDir = process.env.AICLIP_MOCK_FIXTURES ?? '') {}
 
@@ -87,5 +89,56 @@ export class MockStt implements SttProvider {
     });
     this.model = model;
     return { data: { segments }, usage: { ...emptyUsage(), calls: 1, audioSeconds: req.durationSec }, source: MOCK_SOURCE(model) };
+  }
+}
+
+/** Writes a 16-bit PCM WAV (interleaved samples). */
+export function pcmToWav(samples: Int16Array, sampleRate: number, channels = 1): Buffer {
+  const data = Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength);
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0);
+  h.writeUInt32LE(36 + data.length, 4);
+  h.write('WAVEfmt ', 8);
+  h.writeUInt32LE(16, 16);
+  h.writeUInt16LE(1, 20);
+  h.writeUInt16LE(channels, 22);
+  h.writeUInt32LE(sampleRate, 24);
+  h.writeUInt32LE(sampleRate * 2 * channels, 28);
+  h.writeUInt16LE(2 * channels, 32);
+  h.writeUInt16LE(16, 34);
+  h.write('data', 36);
+  h.writeUInt32LE(data.length, 40);
+  return Buffer.concat([h, data]);
+}
+
+/**
+ * Mock TTS: no voice at all. It writes a quiet hum with one pulse per syllable, timed at a normal
+ * speaking rate, so the rest of the pipeline (timing, captions, rough cut) can be exercised. It is
+ * labelled "模拟配音" everywhere; it never pretends to be speech.
+ */
+export class MockTts implements TtsProvider {
+  readonly id = 'mock';
+  readonly mock = true;
+  readonly model = 'tone-placeholder';
+  readonly voice = 'mock';
+  readonly maxChars = 1000;
+  async synthesize(req: TtsRequest): Promise<AiResult<{ wav: Buffer }>> {
+    const rate = 24000;
+    const toks = tokenize(req.text).filter((t) => /[\p{L}\p{N}]/u.test(t));
+    const perTok = 0.22 / (req.speed ?? 1);
+    const pause = (t: string) => (/[。！？!?.]$/.test(t) ? 0.35 : /[，、；：,;:]$/.test(t) ? 0.18 : 0);
+    const total = Math.max(0.3, toks.reduce((a, t) => a + perTok + pause(t), 0) / 1);
+    const samples = new Int16Array(Math.ceil(total * rate));
+    let t = 0;
+    for (const tok of toks) {
+      const a = Math.floor(t * rate);
+      const n = Math.floor(perTok * rate);
+      for (let i = 0; i < n && a + i < samples.length; i++) {
+        const env = Math.sin((Math.PI * i) / n);
+        samples[a + i] = Math.round(2400 * env * Math.sin((2 * Math.PI * 180 * i) / rate));
+      }
+      t += perTok + pause(tok);
+    }
+    return { data: { wav: pcmToWav(samples, rate) }, usage: { ...emptyUsage(), calls: 1, chars: req.text.length }, source: MOCK_SOURCE(this.model) };
   }
 }

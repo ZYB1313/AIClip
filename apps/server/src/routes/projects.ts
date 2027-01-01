@@ -92,7 +92,7 @@ export async function projectRoutes(app: FastifyInstance, s: Services) {
     const h = s.projects.get((req.params as { id: string }).id);
     const { paths, kind } = z.object({ paths: z.array(z.string()).min(1), kind: AssetKindSchema.optional() }).parse(req.body);
     const imported = [];
-    for (const p of paths) {
+    for (const p of [...paths].sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true }))) {
       if (!existsSync(p)) throw Object.assign(new Error(`file not found: ${p}`), { statusCode: 400 });
       imported.push(await s.projects.importAsset(h, kind ?? ProjectService.guessKind(p), p.split(/[\\/]/).pop()!, { path: p }));
     }

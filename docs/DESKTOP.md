@@ -70,3 +70,14 @@ CI alternative: GitHub Actions `windows-latest` (Rust + MSVC) can run `pnpm run 
 
 - The NSIS installer on a clean Windows 10/11 VM (verified so far only on the dev machine, which already has WebView2): install, create a project, render a Remotion shot, export, offline launch. WebView2 is installed by the embedded bootstrapper when missing.
 - The GNU linker warns `.rsrc merge failure: multiple non-default manifests` (two crates embed an app manifest). The app runs normally; with MSVC builds the warning does not occur.
+
+### 在线更新（Online updates, since v0.2.0）
+
+- 安装版启动约 8 秒后会安静地检查 `https://github.com/ZYB1313/AIClip/releases/latest/download/latest.json`；有新版本时弹窗询问，确认后下载、校验签名、关闭本地服务并以 passive 模式安装，装好后重新打开。设置页的"软件更新"也可以手动检查。项目、设置、密钥都不受影响。
+- 也可以直接运行新的 `AIClip_x.y.z_x64-setup.exe` 覆盖安装（同一个 identifier，安装到原位置，数据保留）。
+- 更新包必须签名：私钥在仓库外 `D:\Claude_projects\AIClip-signing\aiclip-updater.key`（无口令；**务必备份，丢了就无法再推送在线更新**，只能让用户手动重装一次新公钥的版本）。公钥写在 `tauri.conf.json → plugins.updater.pubkey`。`AICLIP_SIGNING_KEY` / `AICLIP_SIGNING_KEY_PASSWORD` 可以覆盖。
+- 发布一个版本：
+  1. 把 `tauri.conf.json`、`Cargo.toml`、根 `package.json` 的版本号一起改大。
+  2. `node scripts/build-desktop.mjs --notes "更新说明"` → `D:\dev\target\aiclip\release\bundle\nsis\` 里得到 `AIClip_<v>_x64-setup.exe`、`.sig`、`latest.json`。
+  3. `node scripts/publish-release.mjs`：用 GitHub CLI（`gh auth login` 之后）创建 `v<版本>` release 并上传这三个文件；没有 gh 时它会打印网页上传的步骤。
+- 代理：更新检查读取 `HTTPS_PROXY` / `HTTP_PROXY`。

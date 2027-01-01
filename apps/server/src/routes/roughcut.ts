@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { CaptionsFileSchema, FILES, RoughcutPlanSchema, RoughcutSettingsSchema, TranscriptSchema } from '@aiclip/core';
+import { ArrangementSchema, CaptionsFileSchema, FILES, RoughcutPlanSchema, RoughcutSettingsSchema, TranscriptSchema } from '@aiclip/core';
 import { newId, nowIso, readJsonIf, writeJsonVersioned } from '../fsutil';
 import { loadPlan, previewTimeline, readTimeline } from '../workflows/roughcut';
 import { jobProject, type Services } from '../workflows/services';
@@ -13,6 +13,8 @@ const EditSchema = z.object({
   addManual: z.array(z.object({ assetId: z.string(), start: z.number(), end: z.number(), text: z.string().default('') })).default([]),
   remove: z.array(z.string()).default([]),
   settings: RoughcutSettingsSchema.partial().optional(),
+  /** new sentence arrangement; null restores the original order */
+  arrangement: ArrangementSchema.omit({ source: true }).nullable().optional(),
 });
 
 export async function roughcutRoutes(app: FastifyInstance, s: Services) {
@@ -62,9 +64,18 @@ export async function roughcutRoutes(app: FastifyInstance, s: Services) {
       plan.items.push({ id: newId('cut'), kind: 'manual', assetId: m.assetId, start: m.start, end: m.end, text: m.text, reason: '手动删除', confidence: 1, color: 'red', decision: 'accepted' });
     }
     if (edit.settings) plan.settings = RoughcutSettingsSchema.parse({ ...plan.settings, ...edit.settings });
+    if (edit.arrangement === null) plan.arrangement = undefined;
+    else if (edit.arrangement) plan.arrangement = { ...edit.arrangement, note: edit.arrangement.note || '手动调整', source: { provider: 'user', model: 'manual', mock: false } };
     plan.updatedAt = nowIso();
     const saved = writeJsonVersioned(h.root, FILES.roughcutPlan, RoughcutPlanSchema, plan);
     return { plan: saved, preview: previewTimeline(s, h, saved, 'preview', false) };
+  });
+
+  // One-click editing tricks: 爆点前置 (hook) or AI restructure; a job because it may call the LLM.
+  app.post('/api/projects/:id/roughcut/arrange', async (req) => {
+    const h = s.projects.get((req.params as { id: string }).id);
+    const body = z.object({ op: z.enum(['hook', 'restructure']), mode: z.enum(['copy', 'move']).default('copy'), instruction: z.string().optional() }).parse(req.body ?? {});
+    return { job: s.queue.enqueue(jobProject(s, h), 'roughcut_arrange', body) };
   });
 
   app.post('/api/projects/:id/roughcut/apply', async (req) => {

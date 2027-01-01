@@ -6,12 +6,16 @@ import {
   advanceStage,
   ASPECTS,
   buildCaptions,
+  buildCaptionsArranged,
   buildTimeline,
   CaptionsFileSchema,
   DIRS,
   FILES,
   frameToSec,
   keptRegions,
+  keptRegionsArranged,
+  normalizeOrder,
+  pickHooks,
   RoughcutPlanSchema,
   RoughcutSettingsSchema,
   srtTimestamp,
@@ -251,6 +255,7 @@ export function roughcutPlanHandler(s: Services) {
       instruction,
       settings,
       items: [...items, ...manual],
+      arrangement: prev?.arrangement,
       createdAt: nowIso(),
       updatedAt: nowIso(),
     };
@@ -265,9 +270,11 @@ export function previewTimeline(s: Services, h: ProjectHandle, plan: RoughcutPla
   const project = s.projects.read(h);
   const transcript = loadTranscript(s, h);
   const [w, hgt] = project.resolution.split('x').map(Number);
-  const regions = keptRegions(transcript.segments, plan.items, s.projects.assets(h).assets, plan.settings);
-  const timeline = buildTimeline(regions, { fps: project.fps, width: w || ASPECTS[project.aspect].width, height: hgt || ASPECTS[project.aspect].height, version, locked, planHash: hashJson(plan.items), now: nowIso() });
-  const captions = buildCaptions(timeline, transcript.segments, plan.items, { language: project.language });
+  const assets = s.projects.assets(h).assets;
+  const arranged = Boolean(plan.arrangement?.order.length);
+  const regions = arranged ? keptRegionsArranged(transcript.segments, plan.items, assets, plan.settings, plan.arrangement!) : keptRegions(transcript.segments, plan.items, assets, plan.settings);
+  const timeline = buildTimeline(regions, { fps: project.fps, width: w || ASPECTS[project.aspect].width, height: hgt || ASPECTS[project.aspect].height, version, locked, planHash: hashJson({ items: plan.items, order: plan.arrangement?.order ?? null }), now: nowIso() });
+  const captions = arranged ? buildCaptionsArranged(timeline, regions, transcript.segments, plan.items, { language: project.language }) : buildCaptions(timeline, transcript.segments, plan.items, { language: project.language });
   return { timeline, captions };
 }
 
@@ -364,3 +371,61 @@ export function readTimeline(h: ProjectHandle): Timeline | null {
 }
 
 export { readJson };
+
+// ------------------------------------------------------------------ arrangement ("切分重排" / "爆点前置")
+
+const ArrangeSchema = z.object({
+  hooks: z.array(z.string()).max(3).default([]),
+  order: z.array(z.string()).default([]),
+  note: z.string().default(''),
+});
+
+const SYSTEM_ARRANGE = `你是短视频剪辑师，负责口播视频的结构和节奏。口播已经按句切开，每句有编号。
+你可以：1) 选 1–2 句最抓人的话复制到开头当钩子（爆点前置），原位置保留；2) 在不改变原意的前提下调整句子顺序，
+例如结论先行、把例子挪到观点后面、把铺垫太长的开头往后放。不能删除句子（删除由粗剪建议负责），不能编造内容。
+不需要调整顺序时 order 留空数组。`;
+
+/** op=hook: put the strongest sentence(s) first as a teaser; op=restructure: also let the model reorder sentences. */
+export function roughcutArrangeHandler(s: Services) {
+  return async (ctx: JobContext) => {
+    const h = s.projects.get(ctx.project.id);
+    if (s.projects.read(h).gates.roughcutLocked) throw new Error('粗剪已锁定，解锁后才能调整结构');
+    const transcript = loadTranscript(s, h);
+    const plan = loadPlan(h);
+    if (!plan) throw new Error('还没有粗剪方案，请先生成粗剪建议');
+    const op = ctx.params.op === 'restructure' ? 'restructure' : 'hook';
+    const mode = ctx.params.mode === 'move' ? 'move' : 'copy';
+    const segs = transcript.segments;
+    const removedIds = new Set(segs.filter((sg) => sg.words.every((w) => plan.items.some((i) => i.assetId === sg.assetId && i.decision === 'accepted' && i.kind !== 'pause' && (w.start + w.end) / 2 >= i.start && (w.start + w.end) / 2 <= i.end))).map((sg) => sg.id));
+    const live = segs.filter((sg) => !removedIds.has(sg.id));
+    ctx.ensureBudget();
+    ctx.progress(0.2, op === 'hook' ? '寻找爆点' : '调整结构');
+    const llm = await gateway().llm('llm.plan');
+    const res = await llm.completeJson({
+      task: `roughcut-${op}`,
+      schema: ArrangeSchema,
+      system: `${SYSTEM_ARRANGE}\n\n项目规则（AGENTS.md）：\n${s.projects.readText(h, FILES.agents).slice(0, 4000)}`,
+      prompt: [
+        `任务：${op === 'hook' ? '只做爆点前置：选出最适合放在开头的一句（最多两句），order 留空。' : '爆点前置，并在需要时重排句子顺序，让节奏更紧凑、结构更清楚。'}`,
+        `导演指令：${String(ctx.params.instruction ?? plan.instruction ?? '') || '（无）'}`,
+        `句子（已删除的句子不在列表里）：\n${live.map((sg) => `[${sg.id}] ${sg.text}`).join('\n')}`,
+        '输出 JSON：{"hooks":["句子编号"],"order":["句子编号（完整顺序，可留空）"],"note":"一句话说明为什么这样剪"}',
+      ].join('\n\n'),
+      mock: () => {
+        const hooks = pickHooks(live, 1);
+        return { hooks, order: [], note: hooks.length ? '规则引擎：选了含数字/提问/强语气词的一句放到开头' : '规则引擎没有找到明显的爆点句，顺序未变' };
+      },
+    });
+    ctx.usage(res.usage, res.source, gateway().config('llm.plan'));
+    const known = new Set(segs.map((sg) => sg.id));
+    const hooks = res.data.hooks.filter((id) => known.has(id) && !removedIds.has(id)).slice(0, 2);
+    const body = op === 'restructure' && res.data.order.length ? normalizeOrder(segs, res.data.order.filter((id) => known.has(id))) : segs.map((sg) => sg.id);
+    const order = [...hooks, ...(mode === 'move' ? body.filter((id) => !hooks.includes(id)) : body)];
+    const unchanged = !hooks.length && order.every((id, i) => id === segs[i]?.id);
+    plan.arrangement = unchanged ? undefined : { order, hooks, note: res.data.note, source: res.source };
+    plan.updatedAt = nowIso();
+    writeJsonVersioned(h.root, FILES.roughcutPlan, RoughcutPlanSchema, plan);
+    const hookText = hooks.map((id) => `「${segs.find((sg) => sg.id === id)?.text.slice(0, 24)}」`).join('、');
+    return { artifacts: [FILES.roughcutPlan], message: unchanged ? `没有调整：${res.data.note}` : `${hooks.length ? `已把 ${hookText} 放到开头` : '已调整句子顺序'}${res.source.mock ? '（规则引擎）' : ''}` };
+  };
+}

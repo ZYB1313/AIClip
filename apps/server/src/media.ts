@@ -94,9 +94,10 @@ export async function detectSilence(src: string, noiseDb = -35, minSec = 0.3): P
 }
 
 /** 16 kHz mono FLAC for speech-to-text (small, lossless). */
-export async function extractSpeechAudio(src: string, dest: string, range?: { start: number; end: number }): Promise<void> {
+export async function extractSpeechAudio(src: string, dest: string, range?: { start: number; end: number }, format: 'flac' | 'wav' | 'mp3' = 'flac'): Promise<void> {
   const args = range ? ['-ss', String(range.start), '-to', String(range.end), '-i', src] : ['-i', src];
-  await ffmpeg([...args, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'flac', dest]);
+  const codec = format === 'wav' ? ['-c:a', 'pcm_s16le', '-f', 'wav'] : format === 'mp3' ? ['-c:a', 'libmp3lame', '-b:a', '64k'] : ['-c:a', 'flac'];
+  await ffmpeg([...args, '-vn', '-ac', '1', '-ar', '16000', ...codec, '-y', dest]);
 }
 
 export interface ExportClip {

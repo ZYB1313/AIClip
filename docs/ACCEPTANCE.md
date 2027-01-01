@@ -145,3 +145,16 @@ The first run found two real bugs, both now fixed:
 - The flash faded within two frames because of an eased curve; it now decays linearly.
 
 Unit tests: 25/25. They cover manifest validation, presets against their own schemas, enum, keyframe and layer checks, and the storyboard rules for lower thirds and picture-in-picture.
+
+## Voice-over: GLM-ASR, AI voice-over, A-roll order, arranged rough cut (`pnpm accept:voice`, 2027-01-02)
+
+23/23 checks passed (79 s), plus `pnpm accept:slice1` 17/17 as a regression run and `pnpm test` (unit tests incl. GLM request shape, text-to-speech-range alignment, arranged regions, hooks, pacing, proxied multipart).
+
+- GLM-ASR chunk plan: a 270 s recording → 11 chunks, all ≤ 28 s, each cut inside a silence. The GLM adapter sends `file` (WAV), `model`, `prompt` (previous chunk text); no OpenAI-only fields. Real GLM calls were not made (no key in dev); the original error (`1214 transcriptions不支持当前文件格式`) came from sending FLAC.
+- Text → voice-over with the labelled mock TTS: 5 sentences, 13.8 s WAV imported as A-roll `AI口播_<time>.wav`, audio proxy made, transcript taken from the script sidecar (no STT call, logged).
+- A-roll reorder via API changes which recording opens the rough cut.
+- Pacing preset "紧凑" (`maxGapMs` 350): 44.0 s → 36.2 s.
+- 爆点前置 (rule engine with the mock LLM) copies「为什么 99% 的新手都剪错了节奏？」to the front; it still plays in its place; every sentence is its own clip; manual reorder and "恢复原顺序" work; the arranged cut locks and exports (38.6 s MP4, SRT starts with the hook).
+- Installed fonts: 231 families listed with Chinese names (name-table reader), Microsoft YaHei present.
+
+Known issues: GLM-ASR returns no timestamps, so word timings inside a chunk are estimated from speech ranges (fine for rough-cut decisions and captions, not frame-exact). The mock TTS is a tone, not speech.

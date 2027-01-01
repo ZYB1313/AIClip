@@ -89,5 +89,12 @@ export function sampleKeyframes(kfs: Keyframe[] | undefined, p: number, e?: Ease
 }
 
 /** Font families for text effects, by friendly name. */
-export const fontFamily = (name?: string) =>
-  name === 'sans' ? font.body : name === 'kai' ? '"LXGW WenKai", "KaiTi", "STKaiti", "楷体", serif' : name === 'display' ? '"Source Han Sans SC Heavy", "Microsoft YaHei", "SimHei", sans-serif' : name === 'number' ? font.number : font.title;
+const PRESET_FONTS: Record<string, string> = {
+  serif: font.title,
+  sans: font.body,
+  kai: '"LXGW WenKai", "KaiTi", "STKaiti", "楷体", serif',
+  display: '"Source Han Sans SC Heavy", "Microsoft YaHei", "SimHei", sans-serif',
+  number: font.number,
+};
+/** A preset name (serif/sans/kai/display/number) or any installed family name, e.g. "HarmonyOS Sans SC". */
+export const fontFamily = (name?: string) => (!name ? font.title : (PRESET_FONTS[name] ?? `"${name.replace(/"/g, '')}", ${font.body}`));
