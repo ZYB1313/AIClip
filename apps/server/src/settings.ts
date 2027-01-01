@@ -11,8 +11,11 @@ const ProviderSchema = z.object({
   kind: z.enum(['mock', 'openai-compatible', 'anthropic']),
   label: z.string(),
   baseUrl: z.string().optional(),
-  models: z.object({ llm: z.string().optional(), vlm: z.string().optional(), stt: z.string().optional() }),
-  prices: z.object({ inPerM: z.number().optional(), outPerM: z.number().optional(), perAudioMin: z.number().optional(), perImage: z.number().optional() }).optional(),
+  models: z.object({ llm: z.string().optional(), vlm: z.string().optional(), stt: z.string().optional(), tts: z.string().optional() }),
+  sttDialect: z.enum(['openai', 'glm']).optional(),
+  ttsVoice: z.string().optional(),
+  ttsVoices: z.array(z.string()).optional(),
+  prices: z.object({ inPerM: z.number().optional(), outPerM: z.number().optional(), perAudioMin: z.number().optional(), perImage: z.number().optional(), perKChars: z.number().optional() }).optional(),
   httpProxy: z.string().optional(),
 });
 
@@ -21,7 +24,7 @@ export const SettingsSchema = z.object({
   recentProjects: z.array(z.string()).default([]),
   ai: z.object({
     providers: z.array(ProviderSchema),
-    routes: z.object({ stt: z.string().optional(), 'llm.plan': z.string().optional(), 'llm.bulk': z.string().optional(), vlm: z.string().optional() }),
+    routes: z.object({ stt: z.string().optional(), tts: z.string().optional(), 'llm.plan': z.string().optional(), 'llm.bulk': z.string().optional(), vlm: z.string().optional() }),
   }),
   render: z
     .object({ concurrency: z.number().int().min(1).max(4).default(1), proxyEncoder: z.enum(['libx264', 'h264_qsv']).default('libx264'), finalCrf: z.number().int().min(14).max(30).default(18) })

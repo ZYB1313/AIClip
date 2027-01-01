@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildCaptions,
+  buildCaptionsArranged,
   buildTimeline,
+  hookScore,
+  keptRegionsArranged,
+  normalizeOrder,
+  pickHooks,
   formatTimecode,
   invertRanges,
   keptRegionsForAsset,
@@ -105,5 +110,61 @@ describe('timeline and captions', () => {
     const all = caps.map((c) => c.text).join('');
     expect(all).toBe('大家好我是小明今天');
     for (let i = 1; i < caps.length; i++) expect(caps[i].startFrame).toBeGreaterThanOrEqual(caps[i - 1].endFrame);
+  });
+});
+
+describe('arranged rough cut (split, reorder, hook)', () => {
+  const full = { id: 'a1', kind: 'aroll', order: 0, probe: { duration: 20, hasAudio: true, hasVideo: true } } as unknown as Asset;
+  const mk = (id: string, text: string, t0: number): Segment => ({
+    id,
+    assetId: 'a1',
+    start: t0,
+    end: t0 + 2,
+    text,
+    speaker: 'S0',
+    words: [
+      { id: `${id}_w1`, text: text.slice(0, 2), start: t0, end: t0 + 0.9, confidence: 1 },
+      { id: `${id}_w2`, text: text.slice(2), start: t0 + 1, end: t0 + 2, confidence: 1 },
+    ],
+  });
+  const segs = [mk('s1', '大家好呀。', 1), mk('s2', '今天聊聊剪辑。', 5), mk('s3', '为什么99%的人都剪错了？', 9), mk('s4', '我们下期见。', 13)];
+
+  it('puts a copied hook first and keeps every sentence', () => {
+    const regions = keptRegionsArranged(segs, [], [full], settings, { order: ['s3', 's1', 's2', 's3', 's4'] });
+    expect(regions.map((r) => r.segmentId)).toEqual(['s3', 's1', 's2', 's3', 's4']);
+    // breath never reaches into neighbouring sentences
+    for (const r of regions) {
+      const seg = segs.find((s) => s.id === r.segmentId)!;
+      expect(r.start).toBeLessThanOrEqual(seg.words[0].start);
+      expect(r.end).toBeGreaterThanOrEqual(seg.words[1].end);
+      for (const other of segs.filter((s) => s !== seg)) for (const w of other.words) expect(w.end <= r.start || w.start >= r.end).toBe(true);
+    }
+    const tl = buildTimeline(regions, { fps: 30, width: 1920, height: 1080, version: 'p', locked: false, planHash: 'x', now: '2027-01-01T00:00:00Z' });
+    const caps = buildCaptionsArranged(tl, regions, segs, [], { language: 'zh' });
+    expect(caps[0].text).toContain('为什么');
+    expect(caps.filter((c) => c.text.includes('为什么')).length).toBe(2);
+  });
+
+  it('appends segments missing from the order and drops unknown ids', () => {
+    expect(normalizeOrder(segs, ['s4', 'zzz', 's2'])).toEqual(['s4', 's2', 's1', 's3']);
+  });
+
+  it('respects cut items inside an arranged sentence', () => {
+    const regions = keptRegionsArranged(segs, [cut({ start: 9, end: 9.9 })], [full], settings, { order: ['s3'] });
+    const r3 = regions.filter((r) => r.segmentId === 's3');
+    expect(r3[0].start).toBeGreaterThanOrEqual(9.9);
+  });
+
+  it('scores a numeric question as the hook, never the opening line', () => {
+    expect(pickHooks(segs)).toEqual(['s3']);
+    expect(hookScore(segs[0], 0, 4)).toBe(0);
+  });
+
+  it('pacing: maxGapMs shortens long pauses without pause items', () => {
+    const tight = RoughcutSettingsSchema.parse({ maxGapMs: 500, pauseKeepMs: 200 });
+    const normal = keptRegionsForAsset([seg], [], asset, settings);
+    const paced = keptRegionsForAsset([seg], [], asset, tight);
+    const len = (rs: { start: number; end: number }[]) => rs.reduce((a, r) => a + r.end - r.start, 0);
+    expect(len(paced)).toBeLessThan(len(normal) - 2);
   });
 });

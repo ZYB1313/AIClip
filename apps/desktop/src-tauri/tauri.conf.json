@@ -1,18 +1,52 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "AIClip",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "com.aiclip.desktop",
-  "build": { "frontendDist": "../shell" },
-  "app": { "windows": [], "security": { "csp": null } },
+  "build": {
+    "frontendDist": "../shell"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
-    "icon": ["icons/icon.ico", "icons/icon.png"],
-    "resources": { "../../../resources/": "resources/" },
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "resources": {
+      "../../../resources/": "resources/"
+    },
     "windows": {
-      "webviewInstallMode": { "type": "embedBootstrapper" },
-      "nsis": { "installMode": "currentUser", "languages": ["SimpChinese", "English"] }
+      "webviewInstallMode": {
+        "type": "embedBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "SimpChinese",
+          "English"
+        ]
+      }
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY1MjI1Mzc1QjRENDU1MzEKUldReFZkUzBkVk1pOVJKamZGbmRqVURmS0hnWmpwT2F1M3hMTmFBMzArZXhBN3VISUIzdy91YW0K",
+      "endpoints": [
+        "https://github.com/ZYB1313/AIClip/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

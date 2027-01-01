@@ -1,5 +1,5 @@
 // transcribe: speech-to-text for every A-roll asset → 01-文案与脚本/transcript.json (cached by media hash).
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DIRS, FILES, invertRanges, TranscriptSchema, type Segment, type Transcript } from '@aiclip/core';
 import type { Range } from '@aiclip/core';
@@ -12,6 +12,9 @@ import { gateway, type Services } from './services';
 
 const CHUNK_SEC = 600;
 
+/** AI voice-overs made by the tts workflow carry their own script timing: no speech-to-text needed. */
+export const ttsSidecar = (root: string, hash: string) => join(root, DIRS.state, 'tts', `${hash}.json`);
+
 /** Split long audio at silences so each request stays under provider size limits. */
 export function planChunks(duration: number, silences: Range[], max = CHUNK_SEC): Range[] {
   const out: Range[] = [];
@@ -19,7 +22,7 @@ export function planChunks(duration: number, silences: Range[], max = CHUNK_SEC)
   while (duration - start > max) {
     const target = start + max;
     const cut = silences.filter((s) => s.start > start + max * 0.6 && s.start < target).pop();
-    const at = cut ? (cut.start + cut.end) / 2 : target;
+    const at = cut ? Math.min((cut.start + cut.end) / 2, target) : target; // never exceed the provider limit
     out.push({ start, end: at });
     start = at;
   }
@@ -46,6 +49,13 @@ export function transcribeHandler(s: Services) {
     for (let i = 0; i < arolls.length; i++) {
       const a = arolls[i];
       audioHashes[a.id] = a.hash;
+      const side = ttsSidecar(h.root, a.hash);
+      if (existsSync(side)) {
+        const segs = (JSON.parse(readFileSync(side, 'utf8')) as { segments: Segment[] }).segments;
+        ctx.log(`${a.originalName}: AI 配音自带逐字稿，不需要转写`);
+        segments.push(...segs.map((seg) => ({ ...seg, assetId: a.id })));
+        continue;
+      }
       const key = `stt:${a.hash}:${stt.id}:${stt.model}:${project.language}`;
       const cached = cacheGet<Segment[]>(db, key);
       if (cached) {
@@ -55,21 +65,30 @@ export function transcribeHandler(s: Services) {
       }
       const silences = a.silences ?? [];
       const speech = invertRanges(silences, a.probe.duration);
-      const chunks = stt.mock ? [{ start: 0, end: a.probe.duration }] : planChunks(a.probe.duration, silences);
+      const { maxSec, format } = stt.chunking;
+      const chunks = stt.mock || !Number.isFinite(maxSec) ? [{ start: 0, end: a.probe.duration }] : planChunks(a.probe.duration, silences, maxSec);
       const assetSegs: Segment[] = [];
+      let context = '';
       for (let c = 0; c < chunks.length; c++) {
         const ch = chunks[c];
+        // speech ranges inside this chunk, relative to its start
+        const local = speech
+          .filter((r) => r.end > ch.start && r.start < ch.end)
+          .map((r) => ({ start: Math.max(0, r.start - ch.start), end: Math.min(ch.end, r.end) - ch.start }));
+        if (!stt.mock && silences.length && !local.some((r) => r.end - r.start > 0.25)) continue; // silence only: nothing to pay for
         ctx.progress((i + c / chunks.length) / arolls.length, `${a.originalName}：转写 ${c + 1}/${chunks.length}`);
-        const audio = join(cacheDir, `${a.hash.slice(0, 16)}_${c}.flac`);
-        if (!stt.mock && !existsSync(audio)) await extractSpeechAudio(s.projects.abs(h, a.path), audio, chunks.length > 1 ? ch : undefined);
+        const audio = join(cacheDir, `${a.hash.slice(0, 16)}_${Number.isFinite(maxSec) ? maxSec : 'all'}s_${c}.${format}`);
+        if (!stt.mock && !existsSync(audio)) await extractSpeechAudio(s.projects.abs(h, a.path), audio, chunks.length > 1 ? ch : undefined, format);
         const res = await stt.transcribe({
           assetId: a.id,
           audioPath: audio,
           mediaHash: a.hash,
           language: project.language,
           durationSec: ch.end - ch.start,
-          speechRanges: speech.filter((r) => r.end > ch.start && r.start < ch.end),
+          speechRanges: local,
+          prompt: context || undefined,
         });
+        context = (context + res.data.segments.map((x) => x.text).join('')).slice(-1000);
         ctx.usage(res.usage, res.source, cfg);
         const off = stt.mock ? 0 : ch.start;
         for (const seg of res.data.segments) {

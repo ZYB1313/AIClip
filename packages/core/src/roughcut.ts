@@ -1,11 +1,14 @@
 // Pure rough-cut math: decisions + transcript → kept source regions → timeline + captions.
-import type { Asset, Caption, CutItem, RoughcutSettings, Segment, Timeline, Word } from './schemas';
+import type { Arrangement, Asset, Caption, CutItem, RoughcutSettings, Segment, Timeline, Word } from './schemas';
 import { mergeRanges, overlaps, secToFrame, type Range } from './time';
 
 export interface KeptRegion {
   assetId: string;
   start: number; // source seconds
   end: number;
+  /** arranged cuts: the segment and the position in the arrangement this region plays */
+  segmentId?: string;
+  occ?: number;
 }
 
 /** Ranges (source seconds) removed by accepted cut items, per asset. Pause items are handled separately. */
@@ -65,7 +68,9 @@ export function keptRegionsForAsset(
       cur = { start: w.start - handle, end: w.end + handle };
     } else {
       const gap = { start: prev.end, end: w.start };
-      const shortenPause = !gapHasRemoved && pauses.some((p) => overlaps(p, gap) && gap.end - gap.start > settings.pauseKeepMs / 1000);
+      const len = gap.end - gap.start;
+      const tooLong = (settings.maxGapMs ?? 0) > 0 && len * 1000 > settings.maxGapMs && len > settings.pauseKeepMs / 1000;
+      const shortenPause = !gapHasRemoved && (tooLong || pauses.some((p) => overlaps(p, gap) && len > settings.pauseKeepMs / 1000));
       if (gapHasRemoved) {
         // Removed words in between: join the neighbours with a natural pause (≤ pauseKeepMs),
         // never shorter than the handles and never longer than the shorter original gap.
@@ -115,6 +120,104 @@ export function keptRegions(segments: Segment[], items: CutItem[], assets: Asset
     .filter((a) => a.kind === 'aroll')
     .sort((a, b) => a.order - b.order)
     .flatMap((a) => keptRegionsForAsset(segments, items, a, settings));
+}
+
+/** Arrangement order with every segment present at least once (missing ones appended in source order). */
+export function normalizeOrder(segments: Segment[], order: string[]): string[] {
+  const ids = new Set(segments.map((s) => s.id));
+  const out = order.filter((id) => ids.has(id));
+  const seen = new Set(out);
+  for (const s of segments) if (!seen.has(s.id)) out.push(s.id);
+  return out;
+}
+
+/**
+ * Kept regions in arrangement order: every segment becomes its own clip(s) — one cut point per sentence —
+ * with a breath of max(handle, pauseKeep/2) around it that never reaches into a neighbouring sentence.
+ * A-roll assets without any transcript segment follow at the end, whole.
+ */
+export function keptRegionsArranged(segments: Segment[], items: CutItem[], assets: Asset[], settings: RoughcutSettings, arrangement: Pick<Arrangement, 'order'>): KeptRegion[] {
+  const arolls = assets.filter((a) => a.kind === 'aroll').sort((a, b) => a.order - b.order);
+  const byId = new Map(segments.map((s) => [s.id, s]));
+  const breath = Math.max(settings.handleMs, settings.pauseKeepMs / 2) / 1000;
+  const out: KeptRegion[] = [];
+  normalizeOrder(
+    segments.filter((s) => arolls.some((a) => a.id === s.assetId)),
+    arrangement.order,
+  ).forEach((segId, occ) => {
+    const seg = byId.get(segId)!;
+    const asset = arolls.find((a) => a.id === seg.assetId);
+    if (!asset || !seg.words.length) return;
+    const regions = keptRegionsForAsset([seg], items, asset, settings);
+    if (!regions.length) return;
+    const removed = removedRanges(items, seg.assetId);
+    const kept = seg.words.filter((w) => !isWordRemoved(w, removed));
+    if (!kept.length) return;
+    const k0 = kept[0];
+    const k1 = kept[kept.length - 1];
+    const all = segments.filter((s) => s.assetId === seg.assetId).flatMap((s) => s.words);
+    const prevEnd = Math.max(0, ...all.filter((w) => w !== k0 && w.end <= k0.start + 1e-6).map((w) => w.end));
+    const nextStart = Math.min(asset.probe.duration, ...all.filter((w) => w !== k1 && w.start >= k1.end - 1e-6).map((w) => w.start));
+    const head = regions[0];
+    const tail = regions[regions.length - 1];
+    head.start = Math.min(k0.start, Math.max(prevEnd + 0.02, Math.min(head.start, k0.start - breath), 0));
+    tail.end = Math.max(k1.end, Math.min(nextStart - 0.02, Math.max(tail.end, k1.end + breath), asset.probe.duration));
+    for (const r of regions) if (r.end - r.start > 0.05) out.push({ ...r, segmentId: seg.id, occ });
+  });
+  for (const a of arolls) if (!segments.some((s) => s.assetId === a.id) && a.probe.duration > 0) out.push({ assetId: a.id, start: 0, end: a.probe.duration });
+  return out;
+}
+
+/** Captions for an arranged cut: each arrangement position is captioned on its own clips. */
+export function buildCaptionsArranged(tl: Timeline, regions: KeptRegion[], segments: Segment[], items: CutItem[], opts: { language: string; maxChars?: number; maxSec?: number }): Caption[] {
+  const track = tl.tracks.find((t) => t.id === 'a_roll');
+  if (!track) return [];
+  const groups = new Map<number, number[]>();
+  regions.forEach((r, i) => {
+    if (r.occ === undefined) return;
+    groups.set(r.occ, [...(groups.get(r.occ) ?? []), i]);
+  });
+  const out: Caption[] = [];
+  for (const idx of groups.values()) {
+    const seg = segments.find((s) => s.id === regions[idx[0]].segmentId);
+    if (!seg) continue;
+    const sub: Timeline = { ...tl, tracks: [{ ...track, clips: idx.map((i) => track.clips[i]).filter(Boolean) }] };
+    out.push(...buildCaptions(sub, [seg], items, opts));
+  }
+  out.sort((a, b) => a.startFrame - b.startFrame);
+  for (let i = 0; i < out.length - 1; i++) if (out[i].endFrame > out[i + 1].startFrame) out[i].endFrame = out[i + 1].startFrame;
+  return out.filter((c) => c.endFrame > c.startFrame).map((c, i) => ({ ...c, id: `cap_${String(i + 1).padStart(4, '0')}` }));
+}
+
+const HOOK_WORDS = /最|竟然|居然|没想到|千万|一定|绝对|秘密|真相|其实|揭秘|必须|第一|唯一|颠覆|终于|原来|关键|重点|记住|别再|不要|为什么|怎么|如何|到底|多少|谁|秘诀|坑|避雷|爆|免费|翻倍|省下|赚|亏|错/g;
+
+/**
+ * Rule-based "爆点" score of a sentence: numbers, questions, strong words, exclamations and a length that
+ * works as a standalone teaser score higher; sentences at the very start score nothing (they already open).
+ */
+export function hookScore(seg: Segment, index: number, total: number): number {
+  const text = seg.text;
+  const len = text.replace(/[^\p{L}\p{N}]/gu, '').length;
+  if (index === 0 || len < 6) return 0;
+  let s = 0;
+  if (/\d|[一二三四五六七八九十百千万亿两]+(倍|成|个|年|天|块|元|万|%|分钟)/.test(text)) s += 2;
+  if (/[?？]/.test(text)) s += 1.5;
+  if (/[!！]/.test(text)) s += 1;
+  s += Math.min(3, (text.match(HOOK_WORDS) ?? []).length * 1.2);
+  if (len >= 8 && len <= 40) s += 1;
+  else if (len > 60) s -= 1.5;
+  if (index / Math.max(1, total) < 0.1) s -= 1;
+  return s;
+}
+
+/** Best hook candidates (segment ids), strongest first. */
+export function pickHooks(segments: Segment[], n = 1): string[] {
+  return segments
+    .map((s, i) => ({ id: s.id, score: hookScore(s, i, segments.length) }))
+    .filter((x) => x.score >= 2)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, n)
+    .map((x) => x.id);
 }
 
 /** Frame-snap kept regions into an A-roll track. */

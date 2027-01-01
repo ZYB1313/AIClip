@@ -157,15 +157,32 @@ export const RoughcutSettingsSchema = z.object({
   maxPauseMs: z.number().int().min(100).max(5000).default(1000),
   pauseKeepMs: z.number().int().min(0).max(2000).default(300),
   crossfadeMs: z.number().int().min(0).max(100).default(10),
+  /** pacing: any pause between kept words longer than this is shortened to pauseKeepMs; 0 = only accepted pause items */
+  maxGapMs: z.number().int().min(0).max(5000).default(0),
 });
 export type RoughcutSettings = z.infer<typeof RoughcutSettingsSchema>;
+
+/**
+ * Sentence arrangement of the rough cut. `order` lists transcript segment ids in playback order; a segment
+ * may appear more than once (e.g. a hook teaser copied to the front). Segments missing from `order` are
+ * appended in their original order, so an arrangement never drops speech: removing speech is done with cut items.
+ */
+export const ArrangementSchema = z.object({
+  order: z.array(z.string()),
+  /** segment ids placed at the front as hooks ("爆点前置") */
+  hooks: z.array(z.string()).default([]),
+  note: z.string().default(''),
+  source: SourceSchema.optional(),
+});
+export type Arrangement = z.infer<typeof ArrangementSchema>;
 
 export const RoughcutPlanSchema = z.object({
   transcriptHash: z.string(),
   source: SourceSchema,
   instruction: z.string().default(''),
-  settings: RoughcutSettingsSchema.default({ handleMs: 80, maxPauseMs: 1000, pauseKeepMs: 300, crossfadeMs: 10 }),
+  settings: RoughcutSettingsSchema.default({ handleMs: 80, maxPauseMs: 1000, pauseKeepMs: 300, crossfadeMs: 10, maxGapMs: 0 }),
   items: z.array(CutItemSchema),
+  arrangement: ArrangementSchema.optional(),
   createdAt: isoDate,
   updatedAt: isoDate,
 });
@@ -442,8 +459,10 @@ export type EffectManifest = z.infer<typeof EffectManifestSchema>;
 export const JobTypeSchema = z.enum([
   'ingest',
   'transcribe',
+  'tts',
   'roughcut_plan',
   'roughcut_apply',
+  'roughcut_arrange',
   'roughcut_export',
   'music_plan',
   'storyboard_plan',

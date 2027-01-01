@@ -29,6 +29,9 @@ export interface CreateProjectInput {
 
 const sanitize = (s: string) => s.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60) || '未命名项目';
 
+/** File names that mark an audio file as a voice recording. */
+export const VOICE_NAME = /口播|录音|人声|配音|旁白|解说|讲解|念稿|AI口播|voice|narrat|vocal|\bvo\b|[_\- ]vo[_\- .]|record|\brec\b|rec[_\- ]?\d/i;
+
 export class ProjectService {
   private byId = new Map<string, string>();
 
@@ -200,7 +203,8 @@ export class ProjectService {
 
   static guessKind(name: string): AssetKind {
     const ext = extname(name).toLowerCase();
-    if (['.mp3', '.wav', '.m4a', '.flac', '.aac', '.ogg'].includes(ext)) return 'bgm';
+    // voice recordings are A-roll ("口播"), other audio is music
+    if (['.mp3', '.wav', '.m4a', '.flac', '.aac', '.ogg', '.amr', '.opus'].includes(ext)) return VOICE_NAME.test(name) || ext === '.amr' ? 'aroll' : 'bgm';
     if (['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'].includes(ext)) return 'image';
     return 'aroll';
   }

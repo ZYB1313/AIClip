@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
+import { FontPicker } from '../components/FontPicker';
 import { zh } from '../i18n/zh';
 import { useUi } from '../store';
 
@@ -11,9 +12,82 @@ interface Provider {
   kind: 'mock' | 'openai-compatible' | 'anthropic';
   label: string;
   baseUrl?: string;
-  models: { llm?: string; vlm?: string; stt?: string };
-  prices?: { inPerM?: number; outPerM?: number; perAudioMin?: number; perImage?: number };
+  models: { llm?: string; vlm?: string; stt?: string; tts?: string };
+  sttDialect?: 'openai' | 'glm';
+  ttsVoice?: string;
+  ttsVoices?: string[];
+  prices?: { inPerM?: number; outPerM?: number; perAudioMin?: number; perImage?: number; perKChars?: number };
   httpProxy?: string;
+}
+
+interface UpdateInfo {
+  current: string;
+  latest: string | null;
+  available: boolean;
+  desktop: boolean;
+  notes?: string;
+  error?: string;
+}
+
+function UpdatePanel() {
+  const notify = useUi((s) => s.notify);
+  const [info, setInfo] = useState<UpdateInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [started, setStarted] = useState(false);
+  const check = async () => {
+    setBusy(true);
+    try {
+      setInfo(await api<UpdateInfo>('GET', '/api/system/update'));
+    } catch (e) {
+      notify((e as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  useEffect(() => void check(), []);
+  const install = async () => {
+    try {
+      await api('POST', '/api/system/update/install');
+      setStarted(true);
+    } catch (e) {
+      notify((e as Error).message, 'error');
+    }
+  };
+  return (
+    <section className="panel p-4 space-y-2">
+      <div className="flex items-center gap-3">
+        <h2 className="h-title">{t.update}</h2>
+        <span className="text-xs text-mute">
+          {t.version} v{info?.current ?? '…'}
+        </span>
+        <span className="flex-1" />
+        <button className="btn btn-sm" disabled={busy} onClick={() => void check()}>
+          {t.checkUpdate}
+        </button>
+      </div>
+      {info?.error && <div className="text-xs text-warn">{info.error}</div>}
+      {info && !info.error && !info.available && <div className="text-xs text-ok">{t.latest}（GitHub 最新 v{info.latest}）</div>}
+      {info?.available && (
+        <div className="text-xs space-y-2">
+          <div className="text-ink">
+            {t.newVersion} v{info.latest}
+          </div>
+          {info.notes && <div className="text-mute whitespace-pre-wrap">{info.notes}</div>}
+          {info.desktop ? (
+            started ? (
+              <div className="text-primary">{t.updating}</div>
+            ) : (
+              <button className="btn btn-primary btn-sm" onClick={() => void install()}>
+                {t.installUpdate}
+              </button>
+            )
+          ) : (
+            <div className="text-mute">{t.devUpdate}</div>
+          )}
+        </div>
+      )}
+    </section>
+  );
 }
 interface SettingsData {
   projectsRoot: string;
@@ -104,12 +178,45 @@ export function Settings() {
               </label>
               {p.kind !== 'mock' && (
                 <>
-                  {(['llm', 'vlm', 'stt'] as const).map((m) => (
+                  {(['llm', 'vlm', 'stt', 'tts'] as const).map((m) => (
                     <label key={m}>
                       <span className="label">{t[m]}</span>
-                      <input className="input" value={p.models[m] ?? ''} disabled={m === 'stt' && p.kind === 'anthropic'} onChange={(e) => upd(i, { models: { ...p.models, [m]: e.target.value || undefined } })} />
+                      <input
+                        className="input"
+                        value={p.models[m] ?? ''}
+                        disabled={(m === 'stt' || m === 'tts') && p.kind === 'anthropic'}
+                        placeholder={m === 'stt' ? 'glm-asr-2512 / whisper-1' : m === 'tts' ? 'glm-tts / tts-1' : ''}
+                        onChange={(e) => upd(i, { models: { ...p.models, [m]: e.target.value || undefined } })}
+                      />
                     </label>
                   ))}
+                  {p.kind === 'openai-compatible' && (
+                    <>
+                      <label>
+                        <span className="label">{t.sttDialect}</span>
+                        <select className="input" value={p.sttDialect ?? ''} onChange={(e) => upd(i, { sttDialect: (e.target.value || undefined) as Provider['sttDialect'] })}>
+                          {(['', 'openai', 'glm'] as const).map((d) => (
+                            <option key={d} value={d}>
+                              {t.sttDialects[d || 'auto']}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        <span className="label">{t.ttsVoice}</span>
+                        <input className="input" value={p.ttsVoice ?? ''} placeholder="tongtong / alloy" onChange={(e) => upd(i, { ttsVoice: e.target.value || undefined })} />
+                      </label>
+                      <label className="col-span-2">
+                        <span className="label">{t.ttsVoices}</span>
+                        <input
+                          className="input"
+                          value={(p.ttsVoices ?? []).join(', ')}
+                          placeholder="tongtong, chuichui, xiaochen"
+                          onChange={(e) => upd(i, { ttsVoices: e.target.value.split(/[,，\s]+/).filter(Boolean) })}
+                        />
+                      </label>
+                    </>
+                  )}
                   <label>
                     <span className="label">{t.proxy}</span>
                     <input className="input" value={p.httpProxy ?? ''} placeholder="http://127.0.0.1:7890" onChange={(e) => upd(i, { httpProxy: e.target.value || undefined })} />
@@ -125,13 +232,14 @@ export function Settings() {
                       </button>
                     </div>
                   </label>
-                  <div className="col-span-5 grid grid-cols-4 gap-2">
+                  <div className="col-span-5 grid grid-cols-5 gap-2">
                     {(
                       [
                         ['inPerM', '输入 / 百万 token'],
                         ['outPerM', '输出 / 百万 token'],
                         ['perAudioMin', '转写 / 分钟'],
                         ['perImage', '每张图片'],
+                        ['perKChars', '配音 / 千字'],
                       ] as const
                     ).map(([k, label]) => (
                       <label key={k}>
@@ -149,13 +257,13 @@ export function Settings() {
           ))}
           <div>
             <h3 className="label mt-2">{t.routes}</h3>
-            <div className="grid grid-cols-4 gap-2">
-              {(['stt', 'llm.plan', 'llm.bulk', 'vlm'] as const).map((r) => (
+            <div className="grid grid-cols-5 gap-2">
+              {(['stt', 'tts', 'llm.plan', 'llm.bulk', 'vlm'] as const).map((r) => (
                 <label key={r}>
                   <span className="label">{t.routeNames[r]}</span>
                   <select className="input" value={s.ai.routes[r] ?? 'mock'} onChange={(e) => setS({ ...s, ai: { ...s.ai, routes: { ...s.ai.routes, [r]: e.target.value } } })}>
                     {s.ai.providers
-                      .filter((p) => r !== 'stt' || p.kind !== 'anthropic')
+                      .filter((p) => (r !== 'stt' && r !== 'tts') || p.kind !== 'anthropic')
                       .map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.label}
@@ -191,13 +299,15 @@ export function Settings() {
           </label>
           <label>
             <span className="label">{t.subtitleFont}</span>
-            <input className="input" value={s.defaults.subtitleFont} onChange={(e) => setS({ ...s, defaults: { ...s.defaults, subtitleFont: e.target.value } })} />
+            <FontPicker value={s.defaults.subtitleFont} onChange={(f) => setS({ ...s, defaults: { ...s.defaults, subtitleFont: f } })} sample="字幕示例：今天聊聊剪辑" />
           </label>
           <label>
             <span className="label">{t.titleFont}</span>
-            <input className="input" value={s.defaults.titleFont} onChange={(e) => setS({ ...s, defaults: { ...s.defaults, titleFont: e.target.value } })} />
+            <FontPicker value={s.defaults.titleFont} onChange={(f) => setS({ ...s, defaults: { ...s.defaults, titleFont: f } })} sample="标题示例：爆点前置" />
           </label>
         </section>
+
+        <UpdatePanel />
 
         <section className="panel p-4">
           <h2 className="h-title mb-2">{t.system}</h2>

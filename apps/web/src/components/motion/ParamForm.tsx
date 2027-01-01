@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { Asset, EffectManifest, ParamSpec } from '@aiclip/core';
 import { api, fileUrl } from '../../api';
 import { zh } from '../../i18n/zh';
+import { FontPicker } from '../FontPicker';
 
 const m = zh.motion;
 type Params = Record<string, unknown>;
@@ -190,6 +191,14 @@ interface Layer {
   ease?: string;
 }
 
+const LAYER_FONT_PRESETS = [
+  { value: 'serif', label: '宋体 / 致宋（默认）' },
+  { value: 'sans', label: '黑体 / 思源黑体' },
+  { value: 'kai', label: '楷体 / 霞鹜文楷' },
+  { value: 'display', label: '粗黑 / 标题' },
+  { value: 'number', label: '数字 / Inter' },
+];
+
 function LayersEditor({ projectId, assets, value, onChange, disabled }: { projectId: string; assets: Asset[]; value: Layer[]; onChange: (l: Layer[]) => void; disabled?: boolean }) {
   const set = (i: number, patch: Partial<Layer>) => onChange(value.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const add = (l: Layer) => onChange([...value, l]);
@@ -212,11 +221,14 @@ function LayersEditor({ projectId, assets, value, onChange, disabled }: { projec
             </button>
           </div>
           {l.type === 'text' && (
-            <div className="grid grid-cols-[1fr_70px_36px] gap-1">
-              <input className="input" disabled={disabled} value={l.text ?? ''} onChange={(e) => set(i, { text: e.target.value })} />
-              <input type="number" className="input !px-1" disabled={disabled} value={l.size ?? 72} onChange={(e) => set(i, { size: Number(e.target.value) })} title="字号" />
-              <input type="color" className="w-full h-full bg-transparent" disabled={disabled} value={l.color ?? '#f4f2ec'} onChange={(e) => set(i, { color: e.target.value })} />
-            </div>
+            <>
+              <div className="grid grid-cols-[1fr_70px_36px] gap-1">
+                <input className="input" disabled={disabled} value={l.text ?? ''} onChange={(e) => set(i, { text: e.target.value })} />
+                <input type="number" className="input !px-1" disabled={disabled} value={l.size ?? 72} onChange={(e) => set(i, { size: Number(e.target.value) })} title="字号" />
+                <input type="color" className="w-full h-full bg-transparent" disabled={disabled} value={l.color ?? '#f4f2ec'} onChange={(e) => set(i, { color: e.target.value })} />
+              </div>
+              <FontPicker disabled={disabled} value={l.font ?? 'serif'} sample={l.text || undefined} presets={LAYER_FONT_PRESETS} onChange={(f) => set(i, { font: f })} />
+            </>
           )}
           {(l.type === 'image' || l.type === 'video') && <AssetPicker projectId={projectId} assets={assets} value={l.media} disabled={disabled} onChange={(id) => set(i, { media: id })} />}
           {l.type === 'shape' && (
@@ -298,6 +310,8 @@ export function ParamForm({ effect, params, onChange, projectId, assets, disable
         );
       case 'enum': {
         const opts = spec.options ?? [];
+        // font parameters: built-in styles plus every installed font, previewed
+        if (k === 'font' || /font/i.test(k)) return <FontPicker disabled={disabled} value={String(v ?? spec.default ?? '')} presets={opts.map((o) => ({ value: String(o.value), label: o.label }))} onChange={(f) => set(k, f)} />;
         return opts.length <= 4 ? (
           <div className="flex flex-wrap gap-1">
             {opts.map((o) => (
