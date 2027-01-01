@@ -5,13 +5,25 @@ import { zh } from '../i18n/zh';
 import { useUi } from '../store';
 
 const NAV = [
-  { key: 'lobby', icon: '▦', to: () => '/' },
-  { key: 'roughcut', icon: '✂', to: (id: string | null) => (id ? `/p/${id}/roughcut` : null) },
-  { key: 'director', icon: '◈', to: (id: string | null) => (id ? `/p/${id}/director` : null) },
-  { key: 'review', icon: '◉', to: (id: string | null) => (id ? `/p/${id}/review` : null) },
-  { key: 'assets', icon: '▤', to: (id: string | null) => (id ? `/p/${id}/assets` : '/assets') },
-  { key: 'settings', icon: '⚙', to: () => '/settings' },
+  { key: 'roughcut', no: '01', to: (id: string | null) => (id ? `/p/${id}/roughcut` : null) },
+  { key: 'director', no: '02', to: (id: string | null) => (id ? `/p/${id}/director` : null) },
+  { key: 'review', no: '03', to: (id: string | null) => (id ? `/p/${id}/review` : null) },
+  { key: 'assets', no: '04', to: (id: string | null) => (id ? `/p/${id}/assets` : '/assets') },
 ] as const;
+
+/** the workflow as the header shows it: stage values → step index */
+const STEPS = ['转写', '粗剪', '音乐', '分镜', '动效', '审片', '成片'];
+const STEP_OF: Record<string, number> = { draft: -1, transcribing: 0, roughcut: 1, music: 2, storyboard: 3, generating: 4, reviewing: 5, finalizing: 6, done: 6 };
+
+function Wordmark() {
+  return (
+    <div className="h-display text-[17px] leading-none select-none" title={zh.app.tagline}>
+      AI<span className="text-accent">.</span>
+      <br />
+      Clip
+    </div>
+  );
+}
 
 export function Layout() {
   const m = useMatch('/p/:id/*');
@@ -25,52 +37,89 @@ export function Layout() {
   const navigate = useNavigate();
   const p = data?.project;
   const mockJobs = data?.jobs.some((j) => j.mock);
+  const step = p ? STEP_OF[p.stage] ?? -1 : -1;
+
+  const item = (to: string | null, label: string, no: string | null, end = false) =>
+    to ? (
+      <NavLink
+        key={label}
+        to={to}
+        end={end}
+        className={({ isActive }) => `relative w-full pl-4 pr-2 py-2.5 flex flex-col gap-0.5 ${isActive ? 'text-ink' : 'text-mute hover:text-ink'}`}
+      >
+        {({ isActive }) => (
+          <>
+            {isActive && <span className="absolute left-0 top-2 bottom-2 w-[2px] bg-accent" />}
+            {no && <span className="tc text-[10px] text-faint">{no}</span>}
+            <span className="text-[13px]">{label}</span>
+          </>
+        )}
+      </NavLink>
+    ) : (
+      <span key={label} className="w-full pl-4 pr-2 py-2.5 flex flex-col gap-0.5 text-faint/60 cursor-default" title="先打开一个项目">
+        {no && <span className="tc text-[10px]">{no}</span>}
+        <span className="text-[13px]">{label}</span>
+      </span>
+    );
 
   return (
-    <div className="h-full grid" style={{ gridTemplateColumns: '64px 1fr', gridTemplateRows: '48px 1fr' }}>
-      <div className="row-span-2 bg-panel border-r border-line flex flex-col items-center py-2 gap-1">
-        <div className="w-10 h-10 rounded-lg bg-primary flex items-center justify-center font-bold text-base mb-2" title={zh.app.tagline}>V</div>
-        {NAV.map((n) => {
-          const to = n.to(pid);
-          const label = zh.nav[n.key];
-          return to ? (
-            <NavLink key={n.key} to={to} end={n.key === 'lobby'} className={({ isActive }) => `w-14 py-1.5 rounded-md flex flex-col items-center text-[11px] ${isActive ? 'bg-primary/20 text-ink' : 'text-mute hover:text-ink'}`}>
-              <span className="text-lg leading-5">{n.icon}</span>
-              {label}
-            </NavLink>
-          ) : (
-            <span key={n.key} className="w-14 py-1.5 flex flex-col items-center text-[11px] text-mute/40" title="先打开一个项目">
-              <span className="text-lg leading-5">{n.icon}</span>
-              {label}
-            </span>
-          );
-        })}
-      </div>
-      <header className="bg-panel border-b border-line flex items-center px-4 gap-4">
-        <span className="font-semibold">{p ? p.title : zh.top.noProject}</span>
-        {p && (
+    <div className="h-full grid" style={{ gridTemplateColumns: '84px 1fr', gridTemplateRows: '52px 1fr' }}>
+      <nav className="row-span-2 border-r border-line flex flex-col">
+        <div className="h-[52px] flex items-center pl-4 border-b border-line">
+          <Wordmark />
+        </div>
+        <div className="pt-3">{item('/', zh.nav.lobby, null, true)}</div>
+        <div className="mt-2 border-t border-line pt-2">{NAV.map((n) => item(n.to(pid), zh.nav[n.key], n.no))}</div>
+        <div className="flex-1" />
+        <div className="border-t border-line py-2">{item('/settings', zh.nav.settings, null)}</div>
+      </nav>
+
+      <header className="border-b border-line flex items-center px-5 gap-5 min-w-0">
+        {p ? (
           <>
-            <span className="chip">{zh.stage[p.stage]}</span>
-            <span className="text-mute">
-              {zh.top.version} <b className="text-ink">{p.currentVersion}</b>
-            </span>
-            <span className="text-ok">✓ {zh.top.saved}</span>
-            <span className="text-mute">
-              {zh.top.cost} <b className="text-ink">¥{(data?.cost ?? 0).toFixed(2)}</b> / {p.budgetLimit}
-            </span>
-            {mockJobs && <span className="chip border-warn text-warn">{zh.top.mock}</span>}
+            <div className="min-w-0 flex items-baseline gap-3">
+              <span className="h-display text-[16px] truncate max-w-[280px]" title={p.title}>
+                {p.title}
+              </span>
+              <span className="tc text-[11px] text-faint">{p.currentVersion}</span>
+            </div>
+            <ol className="hidden lg:flex items-center gap-0 text-[11px]">
+              {STEPS.map((s, i) => (
+                <li key={s} className="flex items-center">
+                  {i > 0 && <span className={`w-5 h-px mx-1 ${i <= step ? 'bg-mute' : 'bg-line2'}`} />}
+                  <span className={i === step ? 'text-ink' : i < step ? 'text-mute' : 'text-faint'}>
+                    {i === step && <span className="inline-block w-1.5 h-1.5 rounded-full bg-accent mr-1.5 -translate-y-px" />}
+                    {s}
+                  </span>
+                </li>
+              ))}
+            </ol>
             <div className="flex-1" />
+            {mockJobs && (
+              <span className="text-[11px] text-warn border border-warn/40 px-1.5 h-5 inline-flex items-center rounded-sm" title="开发用模拟服务：结果来自规则，不是模型">
+                {zh.top.mock}
+              </span>
+            )}
+            <span className="text-[11px] text-mute whitespace-nowrap">
+              {zh.top.cost} <span className="tc text-ink">¥{(data?.cost ?? 0).toFixed(2)}</span>
+              <span className="text-faint"> / {p.budgetLimit}</span>
+            </span>
             <button className="btn btn-accent" onClick={() => navigate(`/p/${p.id}/review?render=1`)}>
               {zh.top.render}
             </button>
           </>
+        ) : (
+          <span className="text-mute">{zh.top.noProject}</span>
         )}
       </header>
       <main className="overflow-hidden min-h-0">
         <Outlet />
       </main>
       {toast && (
-        <div className={`fixed bottom-4 right-4 max-w-md px-4 py-3 rounded-lg border shadow-lg z-50 ${toast.kind === 'error' ? 'bg-[#3a1d1d] border-[#7a2e2e]' : 'bg-panel2 border-line'}`}>{toast.text}</div>
+        <div className={`fixed bottom-5 right-5 max-w-md px-4 py-3 border z-50 text-[13px] ${toast.kind === 'error' ? 'bg-[#1e1311] border-danger/60 text-ink' : 'bg-panel2 border-line2'}`}>
+          {toast.kind === 'error' && <span className="kicker text-danger block mb-1">出错了</span>}
+          {toast.text}
+        </div>
       )}
     </div>
   );

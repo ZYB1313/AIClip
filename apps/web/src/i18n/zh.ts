@@ -54,7 +54,7 @@ export const zh = {
   jobStatus: { queued: '排队中', running: '进行中', succeeded: '完成', failed: '失败', canceled: '已取消', paused: '已暂停' } as Record<string, string>,
   lobby: {
     title: '项目大厅',
-    newProject: '新建项目',
+    newProject: '开始新的一期',
     drop: '把原始视频、音频、脚本或参考拖到这里，或点击选择',
     dropHint: '视频→口播素材，音频→背景音乐，图片→视觉素材（导入后可在素材库里改分类）',
     name: '项目名称',

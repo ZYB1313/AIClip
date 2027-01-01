@@ -8,7 +8,8 @@ const [url, out, w = '1440', h = '900', wait = '2500', click] = process.argv.sli
 const base = join(import.meta.dirname, '..', 'packages/renderer/node_modules/.remotion/chrome-headless-shell');
 const exe = join(base, readdirSync(base)[0], 'win64/chrome-headless-shell-win64/chrome-headless-shell.exe');
 const port = 9300 + Math.floor(Math.random() * 500);
-const chrome = spawn(exe, ['--headless', '--disable-gpu', '--hide-scrollbars', `--remote-debugging-port=${port}`, '--autoplay-policy=no-user-gesture-required', `--window-size=${w},${h}`, 'about:blank'], { stdio: 'ignore', windowsHide: true });
+const profile = join(process.env.AICLIP_DATA_DIR ?? 'D:\\AIClip Data', 'temp', 'ui-shot-profile');
+const chrome = spawn(exe, [`--user-data-dir=${profile}`, '--headless', '--disable-gpu', '--hide-scrollbars', `--remote-debugging-port=${port}`, '--autoplay-policy=no-user-gesture-required', `--window-size=${w},${h}`, 'about:blank'], { stdio: 'ignore', windowsHide: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let ws;
 for (let i = 0; i < 50 && !ws; i++) {

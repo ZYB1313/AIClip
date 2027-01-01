@@ -222,7 +222,7 @@ export function RoughCut() {
             {t.pending} {pendingItems.length}
           </span>
         )}
-        {locked && <span className="chip border-ok text-ok">🔒 {t.locked} {rc?.timeline?.version}</span>}
+        {locked && <span className="chip border-ok text-ok">{t.locked} {rc?.timeline?.version}</span>}
         <span className="flex-1" />
         {!locked && plan && (
           <>
@@ -295,7 +295,7 @@ export function RoughCut() {
                       <span
                         id={it && it.start === w.start ? `w-${it.id}` : undefined}
                         data-wid={w.id}
-                        className={`cursor-pointer rounded-sm ${cls} ${active ? 'outline outline-1 outline-primary' : ''} ${it && it.id === selected ? 'ring-1 ring-ink' : ''}`}
+                        className={`cursor-pointer rounded-sm ${cls} ${active ? 'outline outline-1 outline-accent' : ''} ${it && it.id === selected ? 'ring-1 ring-ink' : ''}`}
                         onClick={() => {
                           if (window.getSelection()?.isCollapsed === false) return;
                           seek(w.start, seg.assetId);
@@ -328,9 +328,9 @@ export function RoughCut() {
       {/* player */}
       <section className="panel flex flex-col min-h-0">
         <div className="px-3 h-9 flex items-center gap-2 border-b border-line">
-          <div className="flex rounded-md border border-line overflow-hidden">
+          <div className="flex border border-line2 rounded-sm overflow-hidden">
             {(['raw', 'cut'] as const).map((m) => (
-              <button key={m} className={`px-3 h-7 text-xs ${mode === m ? 'bg-primary' : 'bg-panel2 text-mute'}`} onClick={() => setMode(m)}>
+              <button key={m} className={`px-3 h-7 text-xs ${mode === m ? 'bg-primary text-bg' : 'text-mute hover:text-ink'}`} onClick={() => setMode(m)}>
                 {m === 'raw' ? t.raw : t.cut}
               </button>
             ))}
@@ -357,7 +357,7 @@ export function RoughCut() {
           )}
           {mode === 'cut' && tlNow !== null && (
             <div className="absolute bottom-14 left-0 right-0 text-center pointer-events-none">
-              <span className="bg-black/60 px-2 py-0.5 rounded text-[15px]">{captions.find((c) => tlNow * fps >= c.startFrame && tlNow * fps < c.endFrame)?.text}</span>
+              <span className="bg-black/65 px-2.5 py-0.5 text-[15px]">{captions.find((c) => tlNow * fps >= c.startFrame && tlNow * fps < c.endFrame)?.text}</span>
             </div>
           )}
         </div>
@@ -495,7 +495,7 @@ function TimelineStrip(props: {
         <div className="flex-1 h-14 relative bg-bg rounded overflow-hidden">
           {mode === 'cut'
             ? clips.map((c, i) => (
-                <div key={i} className={`absolute top-0 bottom-0 border-r border-bg ${i % 2 ? 'bg-primary/55' : 'bg-primary/40'}`} style={{ left: pct(c.tlStart), width: pct(c.tlEnd - c.tlStart) }} title={`${formatTimecode(c.srcIn)}–${formatTimecode(c.srcOut)}`} />
+                <div key={i} className={`absolute top-0 bottom-0 border-r border-bg ${i % 2 ? 'bg-[#2c2c2f]' : 'bg-[#242427]'}`} style={{ left: pct(c.tlStart), width: pct(c.tlEnd - c.tlStart) }} title={`${formatTimecode(c.srcIn)}–${formatTimecode(c.srcOut)}`} />
               ))
             : asset && (
                 <>
@@ -514,7 +514,7 @@ function TimelineStrip(props: {
         <div className="flex-1 h-6 relative bg-bg rounded overflow-hidden">
           {mode === 'cut' &&
             captions.map((c) => (
-              <div key={c.id} className="absolute top-1 bottom-1 bg-ok/40 rounded-sm text-[10px] text-ink px-1 truncate" style={{ left: pct(c.startFrame / fps), width: pct((c.endFrame - c.startFrame) / fps) }} title={c.text}>
+              <div key={c.id} className="absolute top-1 bottom-1 border-l border-mute/60 bg-panel2 text-[10px] text-mute px-1 truncate" style={{ left: pct(c.startFrame / fps), width: pct((c.endFrame - c.startFrame) / fps) }} title={c.text}>
                 {c.text}
               </div>
             ))}

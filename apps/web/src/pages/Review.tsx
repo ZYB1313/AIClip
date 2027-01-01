@@ -71,7 +71,7 @@ export function Review() {
             <select className="input !w-auto !h-7 text-xs" value={pv?.version} onChange={(e) => setVer(e.target.value)}>
               {previews.map((p) => (
                 <option key={p.version} value={p.version}>
-                  {t.versions} {p.version} · {new Date(p.createdAt).toLocaleTimeString()}
+                  {t.versions} {p.version} · {new Date(p.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
                 </option>
               ))}
             </select>
@@ -193,7 +193,7 @@ function ShotStrip({ pv, time, comments, qa, onSeek }: { pv: PreviewManifest; ti
     }}>
       <div className="absolute inset-x-0 top-0 h-8 flex rounded overflow-hidden">
         {pv.shots.map((s) => (
-          <div key={s.id} className={`h-full border-r border-bg text-[10px] px-1 pt-0.5 truncate ${s.motion ? 'bg-primary/40 text-ink' : 'bg-panel2 text-mute'}`} style={{ width: pct(s.endFrame - s.startFrame) }}>
+          <div key={s.id} className={`h-full border-r border-bg text-[10px] px-1 pt-0.5 truncate ${s.motion ? 'bg-[#26251f] text-ink border-t-2 border-accent/80' : 'bg-panel2 text-faint border-t-2 border-transparent'}`} style={{ width: pct(s.endFrame - s.startFrame) }}>
             {s.id}
             {s.motion ? ` r${s.revision}` : ''}
           </div>
@@ -207,7 +207,7 @@ function ShotStrip({ pv, time, comments, qa, onSeek }: { pv: PreviewManifest; ti
       {qa?.version === pv.version &&
         qa.findings
           .filter((f) => !f.passed && f.startFrame !== undefined)
-          .map((f) => <div key={f.id} className={`absolute top-11 h-1.5 ${f.severity === 'error' ? 'bg-red-500' : 'bg-warn'}`} style={{ left: pct(f.startFrame!), width: pct(Math.max(6, (f.endFrame ?? f.startFrame!) - f.startFrame!)) }} title={f.message} />)}
+          .map((f) => <div key={f.id} className={`absolute top-11 h-1.5 ${f.severity === 'error' ? 'bg-danger' : 'bg-warn'}`} style={{ left: pct(f.startFrame!), width: pct(Math.max(6, (f.endFrame ?? f.startFrame!) - f.startFrame!)) }} title={f.message} />)}
       <div className="absolute top-0 h-12 w-px bg-white pointer-events-none" style={{ left: pct(time * pv.fps) }} />
     </div>
   );
@@ -306,7 +306,7 @@ function Comments(p: {
                   ))}
                 </select>
               )}
-              {shot?.locked && <span className="text-ok">🔒</span>}
+              {shot?.locked && <span className="text-ok">锁定</span>}
               <span className="chip">{t.severity[c.severity]}</span>
               {c.author === 'vlm' && <span className="chip border-primary text-ink">{t.machine}</span>}
               <span className="flex-1" />
@@ -375,7 +375,7 @@ function Qa({ id, qa, fps, onSeek, onCall, job, hasPreview }: { id: string; qa: 
       {findings.map((f) => (
         <div key={f.id} className="panel bg-panel2 p-2 space-y-1">
           <div className="flex items-center gap-1.5">
-            <span className={f.passed ? 'text-ok' : f.severity === 'error' ? 'text-red-400' : 'text-warn'}>{f.passed ? '✓' : '●'}</span>
+            <span className={f.passed ? 'text-ok' : f.severity === 'error' ? 'text-danger' : 'text-warn'}>{f.passed ? '✓' : '●'}</span>
             <b>{label[f.check]}</b>
             <span className="chip">{f.method === 'measure' ? t.measured : t.vision}</span>
             {f.shotId && <span className="text-mute">{f.shotId}</span>}

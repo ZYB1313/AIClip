@@ -1,34 +1,71 @@
 @import "tailwindcss";
 
+/*
+ * AIClip visual language: a quiet editing desk, not a dashboard.
+ * Warm graphite surfaces separated by hairlines, bone-white ink for primary actions and selection,
+ * one vermilion accent reserved for cuts, the playhead and the render/export action.
+ * Serif for titles, a neutral sans for UI, monospace figures for timecodes and numbers.
+ */
 @theme {
-  --color-bg: #0f1115;
-  --color-panel: #171a21;
-  --color-panel2: #1d212a;
-  --color-line: #262b36;
-  --color-primary: #1152c5;
-  --color-accent: #f05a28;
-  --color-ok: #2fa36b;
-  --color-warn: #d9a521;
-  --color-ink: #e8e6df;
-  --color-mute: #8b93a1;
-  --font-sans: Inter, "Source Han Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  --color-bg: #0d0d0e;
+  --color-panel: #131314;
+  --color-panel2: #19191b;
+  --color-line: #252527;
+  --color-line2: #333336;
+  --color-primary: #d9d3c5;
+  --color-accent: #e0552c;
+  --color-ok: #8fb58a;
+  --color-warn: #d6a94e;
+  --color-danger: #e0705e;
+  --color-ink: #ece8df;
+  --color-mute: #8d8a84;
+  --color-faint: #5c5a56;
+  --font-sans: "Microsoft YaHei UI", "PingFang SC", "Source Han Sans SC", system-ui, sans-serif;
+  --font-serif: "LXGW Neo ZhiSong", "Source Han Serif SC", "Noto Serif SC", "Songti SC", "SimSun", Georgia, serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+  --radius-sm: 2px;
+  --radius: 3px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
 }
 
 html, body, #root { height: 100%; }
-body { background: var(--color-bg); color: var(--color-ink); font-family: var(--font-sans); font-size: 13px; }
-::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: #2c3240; border-radius: 6px; border: 2px solid var(--color-bg); }
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  letter-spacing: 0.01em;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "tnum" 1;
+}
+::selection { background: rgba(224, 85, 44, 0.35); }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: #2a2a2d; border-radius: 0; }
+::-webkit-scrollbar-thumb:hover { background: #3a3a3e; }
 ::-webkit-scrollbar-track { background: transparent; }
+video { background: #000; }
+input[type="checkbox"] { accent-color: var(--color-accent); }
+select option { background: var(--color-panel2); }
+.font-mono, code, pre { font-family: var(--font-mono); font-feature-settings: "tnum" 1, "zero" 0; }
 
 @layer components {
   .panel { @apply bg-panel border border-line rounded-lg; }
-  .btn { @apply inline-flex items-center gap-1.5 px-3 h-8 rounded-md border border-line bg-panel2 text-ink hover:border-mute disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap; }
-  .btn-primary { @apply bg-primary border-primary hover:brightness-110 hover:border-primary; }
-  .btn-accent { @apply bg-accent border-accent hover:brightness-110 hover:border-accent; }
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 px-3 h-8 rounded border border-line2 bg-transparent text-ink
+      hover:bg-panel2 hover:border-mute disabled:opacity-35 disabled:pointer-events-none whitespace-nowrap transition-colors duration-100;
+  }
+  .btn-primary { @apply bg-primary border-primary text-bg font-medium hover:bg-ink hover:border-ink; }
+  .btn-accent { @apply bg-accent border-accent text-white font-medium hover:brightness-110 hover:bg-accent hover:border-accent; }
   .btn-sm { @apply h-6 px-2 text-xs; }
-  .input { @apply h-8 px-2.5 rounded-md bg-bg border border-line text-ink outline-none focus:border-primary w-full; }
-  .textarea { @apply px-2.5 py-2 rounded-md bg-bg border border-line text-ink outline-none focus:border-primary w-full resize-y; }
-  .label { @apply text-xs text-mute mb-1 block; }
-  .chip { @apply inline-flex items-center gap-1 px-1.5 h-5 rounded text-[11px] border border-line text-mute; }
-  .h-title { @apply text-sm font-semibold text-ink; }
+  .input { @apply h-8 px-2.5 rounded bg-bg border border-line2 text-ink outline-none focus:border-primary w-full placeholder:text-faint; }
+  .textarea { @apply px-2.5 py-2 rounded bg-bg border border-line2 text-ink outline-none focus:border-primary w-full resize-y placeholder:text-faint leading-relaxed; }
+  .label { @apply text-[11px] text-mute mb-1.5 block tracking-wider; }
+  .chip { @apply inline-flex items-center gap-1 px-1.5 h-5 rounded-sm text-[11px] bg-panel2 text-mute whitespace-nowrap; }
+  .h-title { @apply text-[15px] text-ink whitespace-nowrap; font-family: var(--font-serif); font-weight: 600; letter-spacing: 0.02em; }
+  .h-display { font-family: var(--font-serif); font-weight: 600; letter-spacing: 0.01em; }
+  .kicker { @apply text-[10px] text-faint tracking-[0.2em] uppercase; }
+  .tc { font-family: var(--font-mono); font-feature-settings: "tnum" 1; }
+  .tab { @apply h-10 px-1 text-xs text-mute border-b-2 border-transparent hover:text-ink; }
+  .tab-on { @apply text-ink border-accent; }
 }

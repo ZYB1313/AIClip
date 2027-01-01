@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { fileUrl } from '../api';
 
 /** Draws waveform peaks (100 buckets/s, 0–255) into a canvas. */
-export function Waveform({ projectId, path, className, color = '#3b4558', range }: { projectId: string; path: string; className?: string; color?: string; range?: [number, number] }) {
+export function Waveform({ projectId, path, className, color = '#4a4946', range }: { projectId: string; path: string; className?: string; color?: string; range?: [number, number] }) {
   const { data } = useQuery({ queryKey: ['peaks', projectId, path], queryFn: () => fetch(fileUrl(projectId, path)).then((r) => r.json() as Promise<{ rate: number; peaks: number[] }>), staleTime: Infinity });
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
