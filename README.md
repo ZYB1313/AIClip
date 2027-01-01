@@ -1,36 +1,53 @@
-# AIClip · AIClip
+# AIClip
 
-**AIClip** is a personal AI editing workbench for Windows. You drag in raw talking-head footage and references. An AI crew then produces reviewable project files and previews for the rough cut, music, storyboard, motion graphics and review. You approve at three gates: rough cut, storyboard and final cut.
+**AIClip** is a personal AI editing workbench for Windows. You drag in raw talking-head footage, music and references. An AI crew produces reviewable project files and previews for the rough cut, music, storyboard, motion graphics and review. You approve at three gates: rough cut, storyboard and final cut.
 
 It follows the "Vibe Motion" method: directing AI in natural language to make videos with code (FFmpeg + Remotion) inside a project folder that is the source of truth, rather than having AI operate editing software.
 
 ## Status
 
-**Preparation.** There is no code yet. The plan has been reviewed and the open decisions are listed.
+All seven slices of the plan are built and accepted on the development machine (results in [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)):
 
-- Full plan: [`docs/plan/aiclip-plan-en.md`](docs/plan/aiclip-plan-en.md)
-- Preflight review, decisions and slice 1 breakdown: [`docs/PREFLIGHT.md`](docs/PREFLIGHT.md)
-- Rules for coding AIs: [`AGENTS.md`](AGENTS.md)
+| Slice | What works | Acceptance |
+|---|---|---|
+| 1 Rough cut | import → proxies → transcript → deletion suggestions (fillers, repeats, retakes, long pauses) → text-based editing → locked timeline → subtitled export | 17/17 |
+| 2 Music, storyboard, motion | beat/section analysis, music plan (entrances, climax, pauses), 7-intent storyboard, 8 Remotion effect templates, per-shot 720p previews, custom components when no template fits | 16/16 |
+| 3 Review and QA | point/region/global comments → shot, targeted re-render with A/B, version history, measured + vision QA on contact sheets, Markdown export | 15/15 |
+| 4 Final and accumulation | 1080p final (BGM ducking, loudness normalisation, SRT/burn-in, cover), final lock, effect library, retro → AGENTS.md rules as a diff, Skill export, cost report | 15/15 |
+| 5–6 Desktop | Tauri 2 shell source; staged `resources/` (Node, FFmpeg, Chrome Headless Shell, server, UI) verified in production mode with a bare PATH | 7/7 |
+| 7 Portability | portable copy, health check, cache rebuild, keeps working at a new path | 7/7 |
 
-## Planned Shape
+**Open:** the Tauri shell and NSIS installer have not been compiled (no Rust toolchain on the dev machine; see [`docs/DESKTOP.md`](docs/DESKTOP.md)). AI providers run as the visibly labelled **mock** provider during development; real OpenAI-compatible and Anthropic adapters exist and are configured in Settings.
 
-```text
-Tauri 2 shell (WebView2)
-  └─ bundled Node 24 service (Fastify, 127.0.0.1 only)
-       ├─ web UI: Project Lobby / Rough Cut / Director's Room / Review Room / Asset Library
-       ├─ FFmpeg · Remotion · SQLite (index, jobs, cache)
-       └─ STT / LLM / VLM provider adapters
-Project folder (01-文案与脚本 … 10-最终成片 + AGENTS.md) = source of truth
+## Run (development)
+
+```powershell
+pnpm install
+pnpm fetch:binaries                              # FFmpeg into vendor/ (checksummed)
+cd packages/renderer; node fetch-browser.mjs; cd ../..   # Chrome Headless Shell for Remotion
+node scripts/make-samples.mjs                    # synthetic test footage + music in D:\AIClip Samples
+pnpm build; pnpm start                           # http://127.0.0.1:4317 (or the next free port)
 ```
 
-## Build Order
+Acceptance: `pnpm accept:slice1` … `accept:slice4`, `accept:slice7`, `pnpm stage && pnpm accept:desktop`. Unit tests: `pnpm test`.
 
-1. Local web vertical slice: import → transcribe → text-based rough cut → export
-2. Music, storyboard and motion preview
-3. Review, targeted fixes and vision QA
-4. Final assembly and asset accumulation
-5. Tauri shell and sidecar
-6. Resource bundling and NSIS installer
-7. Portability and optional extensions
+Data: projects in `D:\AIClip Projects`; settings, caches, logs and temp files in `D:\AIClip Data` (override with `AICLIP_DATA_DIR`). API keys go to Windows Credential Manager. Nothing is written to the system drive by default.
+
+## Shape
+
+```text
+Tauri 2 shell (WebView2)                      apps/desktop
+  └─ bundled Node 24 service (Fastify, 127.0.0.1, per-launch token)   apps/server
+       ├─ web UI: Lobby / Rough Cut / Director / Review / Assets       apps/web
+       ├─ FFmpeg · Remotion (shared runtime) · SQLite per project
+       └─ STT / LLM / VLM adapters (mock, OpenAI-compatible, Anthropic)  packages/ai
+Project folder (01-文案与脚本 … 10-最终成片 + AGENTS.md) = source of truth  packages/core (schemas)
+```
+
+## Docs
+
+- Plan: [`docs/plan/aiclip-plan-en.md`](docs/plan/aiclip-plan-en.md) · Preflight and decisions log: [`docs/PREFLIGHT.md`](docs/PREFLIGHT.md)
+- Development: [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) · Desktop and packaging: [`docs/DESKTOP.md`](docs/DESKTOP.md) · Moving projects: [`docs/PORTABILITY.md`](docs/PORTABILITY.md)
+- Rules for coding AIs: [`AGENTS.md`](AGENTS.md)
 
 Windows 10/11 x64 only for v1.

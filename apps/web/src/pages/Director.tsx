@@ -77,7 +77,7 @@ export function Director() {
               {shots.filter((s) => s.visualType !== 'speaker').length} 动效 / {shots.length} 镜头
             </span>
           )}
-          {project.gates.storyboardLocked && <span className="chip border-ok text-ok">🔒 {t.lockStoryboard}</span>}
+          {project.gates.storyboardLocked && <span className="chip border-ok text-ok">{t.lockStoryboard}</span>}
           <span className="flex-1" />
           {!project.gates.musicLocked && <span className="text-warn text-xs">{t.musicFirst}</span>}
           <button
@@ -143,7 +143,7 @@ function MusicBar(props: { id: string; data?: DirectorData; musicLocked: boolean
         <span className="h-title">{t.music}</span>
         {track && <span className="chip">{track.bpm} BPM</span>}
         {data?.audioPlan?.source.mock && <span className="chip border-warn text-warn">{zh.common.mockBadge}</span>}
-        {musicLocked && <span className="chip border-ok text-ok">🔒 已锁定</span>}
+        {musicLocked && <span className="chip border-ok text-ok">已锁定</span>}
         <span className="text-xs text-mute truncate">{data?.audioPlan?.notes}</span>
         <span className="flex-1" />
         <button className="btn" disabled={musicLocked || props.busy} onClick={() => void props.onCall('POST', '/music/plan')}>
@@ -157,8 +157,8 @@ function MusicBar(props: { id: string; data?: DirectorData; musicLocked: boolean
       {bgm && (
         <div className="relative h-16 bg-bg rounded overflow-hidden">
           {cue && bgm.peaksPath && (
-            <div className="absolute top-0 bottom-0 bg-primary/10" style={{ left: pct(cue.tlStartFrame / fps), width: pct((cue.tlEndFrame - cue.tlStartFrame) / fps) }}>
-              <Waveform projectId={props.id} path={bgm.peaksPath} className="w-full h-full" color="#2d4e8f" range={[cue.srcIn, cue.srcOut]} />
+            <div className="absolute top-0 bottom-0 bg-accent/10" style={{ left: pct(cue.tlStartFrame / fps), width: pct((cue.tlEndFrame - cue.tlStartFrame) / fps) }}>
+              <Waveform projectId={props.id} path={bgm.peaksPath} className="w-full h-full" color="#7a766d" range={[cue.srcIn, cue.srcOut]} />
             </div>
           )}
           {track?.sections.map((s, i) => {
@@ -198,7 +198,7 @@ function ShotCard({ shot, fps, projectId, active, onClick, poster }: { shot: Sho
           <img src={fileUrl(projectId, poster)} className="w-full h-full object-cover opacity-40" />
         ) : null}
         <span className="absolute top-1.5 left-1.5 chip bg-bg/80 text-ink">{shot.id}</span>
-        {shot.locked && <span className="absolute top-1.5 right-1.5 chip bg-bg/80 text-ok">🔒</span>}
+        {shot.locked && <span className="absolute top-1.5 right-1.5 chip bg-bg/80 text-ok">锁定</span>}
       </div>
       <div className="p-2.5 space-y-1">
         <div className="flex items-center gap-1.5 text-[11px]">
