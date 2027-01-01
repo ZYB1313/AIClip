@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { z } from 'zod';
 import { AssetKindSchema, FILES, STYLE_PRESETS } from '@aiclip/core';
 import { ProjectService } from '../projects';
@@ -107,6 +107,26 @@ export async function projectRoutes(app: FastifyInstance, s: Services) {
     const h = s.projects.get(id);
     s.projects.updateAsset(h, assetId, (a) => void Object.assign(a, patch));
     return { assets: s.projects.assets(h).assets };
+  });
+
+  app.get('/api/projects/:id/health', async (req) => {
+    const h = s.projects.get((req.params as { id: string }).id);
+    return s.projects.health(h);
+  });
+
+  /** Rebuild derived files (proxies, thumbnails, waveforms) after a copy/sync; Remotion bundles rebuild on demand. */
+  app.post('/api/projects/:id/rebuild-cache', async (req) => {
+    const h = s.projects.get((req.params as { id: string }).id);
+    const { missingDerived } = s.projects.health(h);
+    if (!missingDerived.length) return { job: null, message: '缓存完整，不需要重建' };
+    return { job: s.queue.enqueue(jobProject(s, h), 'ingest', { assetIds: missingDerived }) };
+  });
+
+  app.post('/api/projects/:id/export-portable', async (req) => {
+    const h = s.projects.get((req.params as { id: string }).id);
+    const { dest } = z.object({ dest: z.string().min(3) }).parse(req.body);
+    mkdirSync(dest, { recursive: true });
+    return { path: s.projects.exportPortable(h, dest) };
   });
 
   app.post('/api/projects/:id/ingest', async (req) => {

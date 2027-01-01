@@ -99,3 +99,17 @@ Date: 2026-12-31 · Result: **7/7 PASS** (~220 s). Staged `resources/` = 835 MB.
 | Closing stdin stops the service; no Node process left | PASS (exit 0 after 59 ms) |
 
 Not verified here: compiling the Tauri shell and the NSIS installer (no Rust toolchain on this machine; C: is full). See `docs/DESKTOP.md`.
+
+## Slice 7: Portability and Cache Rebuild (`pnpm accept:slice7`)
+
+Date: 2026-12-31 · Result: **7/7 PASS** (~3 min).
+
+| Check | Result |
+|---|---|
+| Portable copy leaves out `.aiclip/`, proxies, temp, renders; keeps raw files | PASS |
+| Copy opens at a path with spaces and CJK characters, same project id | PASS |
+| Health reports missing derived files, raw files present | PASS |
+| Cache rebuilt (proxies, thumbnails, waveforms) | PASS |
+| Locked rough cut, music and shot plan survive the move | PASS |
+| Review copy assembles in the moved project | PASS |
+| Shot regenerates; Remotion bundle rebuilt in `.aiclip/cache` | PASS |
