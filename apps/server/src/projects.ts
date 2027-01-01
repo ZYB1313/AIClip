@@ -75,6 +75,30 @@ export class ProjectService {
     return { id: project.id, root };
   }
 
+  /**
+   * Portability check (slice 7): raw files are part of the folder; derived files (proxies, thumbnails,
+   * waveforms) and .aiclip/ may be missing after a copy or sync and can be rebuilt.
+   */
+  health(h: ProjectHandle): { missingRaw: string[]; missingDerived: string[]; stateDb: boolean } {
+    const assets = this.assets(h).assets;
+    const gone = (rel?: string) => Boolean(rel) && !existsSync(join(h.root, rel!));
+    return {
+      missingRaw: assets.filter((a) => !existsSync(join(h.root, a.path))).map((a) => a.id),
+      missingDerived: assets.filter((a) => existsSync(join(h.root, a.path)) && (gone(a.proxyPath) || gone(a.posterPath) || gone(a.peaksPath) || gone(a.filmstripPath))).map((a) => a.id),
+      stateDb: existsSync(join(h.root, FILES.stateDb)),
+    };
+  }
+
+  /** Copy the project without anything that can be rebuilt (for moving it to another machine). */
+  exportPortable(h: ProjectHandle, destParent: string): string {
+    const name = basename(h.root);
+    const dest = join(destParent, name);
+    if (existsSync(dest)) throw Object.assign(new Error(`目标已存在：${dest}`), { statusCode: 409 });
+    const skip = [DIRS.state, DIRS.temp, `${DIRS.aroll}/proxies`, `${DIRS.motion}/remotion/node_modules`, `${DIRS.motion}/renders`].map((d) => join(h.root, d));
+    cpSync(h.root, dest, { recursive: true, filter: (src) => !skip.some((x) => src === x || src.startsWith(x + '\\') || src.startsWith(x + '/')) });
+    return dest;
+  }
+
   create(input: CreateProjectInput): ProjectHandle {
     const base = input.root ?? this.projectsRoot();
     mkdirSync(base, { recursive: true });
