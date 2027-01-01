@@ -136,6 +136,11 @@ export class JobQueue {
     return r.c;
   }
 
+  costByType(project: JobProject): Record<string, number> {
+    const rows = this.db(project).prepare('SELECT type, COALESCE(SUM(cost),0) AS c FROM jobs GROUP BY type').all() as { type: string; c: number }[];
+    return Object.fromEntries(rows.map((r) => [r.type, +r.c.toFixed(4)]));
+  }
+
   subscribe(jobId: string, fn: (e: JobEvent) => void): () => void {
     const h = (e: JobEvent) => e.jobId === jobId && fn(e);
     this.events.on('event', h);

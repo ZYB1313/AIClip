@@ -119,6 +119,8 @@ export class ProjectService {
   seedMotionProject(root: string) {
     const src = join(seedDir(), 'remotion');
     if (existsSync(src)) cpSync(src, join(root, DIRS.motion, 'remotion'), { recursive: true, force: false, errorOnExist: false });
+    // approved effects from the cross-project library
+    void import('./workflows/library').then((m) => m.seedLibraryInto(root));
   }
 
   read(h: ProjectHandle): Project {
@@ -235,7 +237,21 @@ export class ProjectService {
     return existsSync(p) ? readFileSync(p, 'utf8') : '';
   }
 
+  /** Text files are versioned too: the previous content goes to .vibe/versions/<rel>/<timestamp>. */
   writeText(h: ProjectHandle, rel: string, text: string) {
-    writeFileAtomic(this.abs(h, rel), text);
+    const abs = this.abs(h, rel);
+    if (existsSync(abs)) {
+      const old = readFileSync(abs, 'utf8');
+      if (old === text) return;
+      const dir = join(h.root, DIRS.vibe, 'versions', rel.replace(/[\\/]/g, '__'));
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, `${new Date().toISOString().replace(/[:.]/g, '-')}${extname(rel)}`), old);
+    }
+    writeFileAtomic(abs, text);
+  }
+
+  textVersions(h: ProjectHandle, rel: string): string[] {
+    const dir = join(h.root, DIRS.vibe, 'versions', rel.replace(/[\\/]/g, '__'));
+    return existsSync(dir) ? readdirSync(dir).sort() : [];
   }
 }

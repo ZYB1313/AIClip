@@ -62,6 +62,7 @@ export const FILES = {
   reviews: `${DIRS.review}/reviews.json`,
   qa: `${DIRS.review}/qa.json`,
   retro: `${DIRS.review}/retro.json`,
+  renderReport: `${DIRS.final}/render_report.json`,
   stateDb: `${DIRS.vibe}/state.db`,
 } as const;
 

@@ -338,7 +338,17 @@ export const CommentSchema = z.object({
   version: z.string(),
   resolvedInVersion: z.string().nullable().default(null),
   fix: z
-    .object({ summary: z.string(), files: z.array(z.string()), before: z.string().optional(), after: z.string().optional(), shotRevision: z.number().int().optional() })
+    .object({
+      summary: z.string(),
+      files: z.array(z.string()),
+      /** A/B preview paths (relative) */
+      before: z.string().optional(),
+      after: z.string().optional(),
+      shotRevision: z.number().int().optional(),
+      beforeParams: z.record(z.string(), z.unknown()).optional(),
+      afterParams: z.record(z.string(), z.unknown()).optional(),
+      beforeEffectId: z.string().optional(),
+    })
     .optional(),
   createdAt: isoDate,
 });
@@ -371,7 +381,22 @@ export const QaFindingSchema = z.object({
   passed: z.boolean(),
 });
 export type QaFinding = z.infer<typeof QaFindingSchema>;
-export const QaReportSchema = z.object({ version: z.string(), source: SourceSchema, findings: z.array(QaFindingSchema), createdAt: isoDate });
+export const QaReportSchema = z.object({ version: z.string(), source: SourceSchema, findings: z.array(QaFindingSchema), sheets: z.array(relPath).default([]), createdAt: isoDate });
+
+/** One assembled review/final preview (09-预览与审片/full_preview/<name>.json). */
+export const PreviewManifestSchema = z.object({
+  version: z.string(),
+  quality: z.enum(['draft', 'final']),
+  file: relPath,
+  srt: relPath.optional(),
+  timelineVersion: z.string(),
+  durationFrames: z.number().int(),
+  fps: z.number().int(),
+  shots: z.array(z.object({ id: z.string(), startFrame: z.number().int(), endFrame: z.number().int(), revision: z.number().int(), motion: z.boolean() })),
+  audio: z.object({ bgm: z.boolean(), loudnorm: z.boolean(), integratedLufs: z.number().optional(), truePeakDb: z.number().optional() }),
+  createdAt: isoDate,
+});
+export type PreviewManifest = z.infer<typeof PreviewManifestSchema>;
 export type QaReport = z.infer<typeof QaReportSchema>;
 
 // ---------------------------------------------------------------- effect manifest.json
@@ -412,6 +437,7 @@ export const JobTypeSchema = z.enum([
   'music_plan',
   'storyboard_plan',
   'shot_generate',
+  'preview_assemble',
   'review_fix',
   'vlm_qa',
   'ref_analyze',
@@ -454,3 +480,43 @@ export interface JobEvent {
   level?: 'info' | 'warn' | 'error';
   text?: string;
 }
+
+/** 10-最终成片/render_report.json */
+export const RenderReportSchema = z.object({
+  version: z.string(),
+  file: relPath,
+  srt: relPath,
+  cover: relPath.optional(),
+  width: z.number().int(),
+  height: z.number().int(),
+  fps: z.number().int(),
+  durationSec: z.number(),
+  shots: z.array(z.object({ id: z.string(), revision: z.number().int(), motion: z.boolean(), renderSec: z.number().optional() })),
+  audio: z.object({ integratedLufs: z.number().optional(), truePeakDb: z.number().optional(), bgm: z.boolean() }),
+  burnedSubtitles: z.boolean(),
+  costCny: z.number(),
+  renderSec: z.number(),
+  createdAt: isoDate,
+});
+export type RenderReport = z.infer<typeof RenderReportSchema>;
+
+/** 09-预览与审片/retro.json: what this project taught us, and proposed rule changes. */
+export const RetroSchema = z.object({
+  version: z.number().int(),
+  source: SourceSchema,
+  stats: z.object({
+    comments: z.number().int(),
+    byAuthor: z.record(z.string(), z.number()),
+    fixesAccepted: z.number().int(),
+    fixesRejected: z.number().int(),
+    shotRevisions: z.number().int(),
+    previews: z.number().int(),
+    costCny: z.number(),
+    costByJob: z.record(z.string(), z.number()),
+  }),
+  learnings: z.array(z.string()),
+  /** rules to add to AGENTS.md (section → lines); applied only when the human accepts */
+  rules: z.array(z.object({ id: z.string(), section: z.string(), text: z.string(), evidence: z.array(z.string()), status: z.enum(['proposed', 'accepted', 'rejected']) })),
+  createdAt: isoDate,
+});
+export type Retro = z.infer<typeof RetroSchema>;
