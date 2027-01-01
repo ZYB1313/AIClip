@@ -11,45 +11,81 @@
   ],
   "useCases": [
     "展示数据结果",
-    "前后对比的数字"
+    "前后对比"
   ],
   "intents": [
     "belief",
     "compare"
   ],
+  "defaultDurationSec": 3,
   "paramsSchema": {
     "from": {
       "type": "number",
+      "label": "起始值",
       "default": 0,
-      "description": "起始值"
+      "description": ""
     },
     "to": {
       "type": "number",
-      "description": "目标值"
+      "label": "目标值",
+      "default": 100,
+      "description": ""
     },
     "unit": {
       "type": "string",
-      "description": "单位"
+      "label": "单位",
+      "description": "",
+      "default": ""
     },
     "prefix": {
       "type": "string",
-      "description": "前缀"
+      "label": "前缀",
+      "description": "",
+      "default": ""
     },
     "label": {
       "type": "string",
-      "description": "说明"
+      "label": "说明",
+      "description": "",
+      "default": ""
     },
     "decimals": {
       "type": "number",
-      "description": "小数位"
+      "label": "小数位",
+      "default": 0,
+      "description": "",
+      "min": 0,
+      "max": 3,
+      "step": 1
     },
     "compareFrom": {
       "type": "number",
-      "description": "对比的原值（可选）"
+      "label": "对比原值（可不填）",
+      "description": ""
     }
   },
-  "defaultDurationSec": 3,
-  "prompt": "安静的卡片从右侧滑入，数字用缓出曲线滚到目标值，单位用强调色。卡片不挡人脸，留在安全区内。",
+  "prompt": "卡片滑入，数字缓出滚到目标值，单位用强调色。不挡脸。",
+  "presets": [
+    {
+      "name": "百分比",
+      "params": {
+        "from": 0,
+        "to": 87,
+        "unit": "%",
+        "label": "完成率"
+      }
+    },
+    {
+      "name": "前后对比",
+      "params": {
+        "from": 60,
+        "to": 20,
+        "compareFrom": 60,
+        "unit": "分钟",
+        "label": "耗时"
+      }
+    }
+  ],
   "engine": "remotion",
   "source": "internal",
   "license": "internal",

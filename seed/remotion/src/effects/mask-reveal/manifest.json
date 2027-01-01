@@ -11,31 +11,46 @@
   ],
   "useCases": [
     "小标题",
-    "章节名",
-    "关键词"
+    "章节名"
   ],
   "intents": [
     "causality",
     "space",
     "emotion"
   ],
+  "defaultDurationSec": 2.5,
   "paramsSchema": {
     "text": {
       "type": "string",
-      "description": "文字"
+      "label": "文字",
+      "description": "",
+      "default": "关键词"
     },
     "kicker": {
       "type": "string",
-      "description": "上方小字"
+      "label": "上方小字",
+      "description": "",
+      "default": ""
     },
     "direction": {
-      "type": "string",
+      "type": "enum",
+      "label": "方向",
       "default": "left",
-      "description": "left 或 up"
+      "description": "",
+      "options": [
+        {
+          "value": "left",
+          "label": "横向"
+        },
+        {
+          "value": "up",
+          "label": "纵向"
+        }
+      ]
     }
   },
-  "defaultDurationSec": 2.5,
-  "prompt": "一条强调色光条横扫过去，身后留下文字。",
+  "prompt": "强调色光条扫过，身后留下文字。",
+  "presets": [],
   "engine": "remotion",
   "source": "internal",
   "license": "internal",

@@ -1,0 +1,167 @@
+{
+  "id": "motion-layers",
+  "name": "关键帧图层",
+  "englishName": "Keyframe Layers",
+  "category": "图形与文字",
+  "entry": "MotionLayers.tsx",
+  "exportName": "MotionLayers",
+  "layouts": [
+    "overlay",
+    "fullframe"
+  ],
+  "useCases": [
+    "自由排版",
+    "元素沿路径移动",
+    "组合动画"
+  ],
+  "intents": [
+    "space",
+    "causality",
+    "roles"
+  ],
+  "defaultDurationSec": 4,
+  "paramsSchema": {
+    "layers": {
+      "type": "layers",
+      "label": "图层",
+      "description": "文字、图片、视频、形状；每层有自己的关键帧"
+    },
+    "background": {
+      "type": "enum",
+      "label": "底",
+      "default": "footage",
+      "description": "",
+      "options": [
+        {
+          "value": "footage",
+          "label": "人物画面"
+        },
+        {
+          "value": "dark",
+          "label": "深色底"
+        },
+        {
+          "value": "none",
+          "label": "透明"
+        }
+      ]
+    }
+  },
+  "prompt": "自由图层：每层是文字、图片、视频或形状，按关键帧移动、缩放、旋转和淡入淡出。",
+  "presets": [
+    {
+      "name": "标题从左飞入",
+      "params": {
+        "layers": [
+          {
+            "type": "text",
+            "text": "从左飞入",
+            "x": 0.5,
+            "y": 0.5,
+            "keyframes": [
+              {
+                "at": 0,
+                "x": -0.6,
+                "opacity": 0
+              },
+              {
+                "at": 0.25,
+                "x": 0,
+                "opacity": 1
+              },
+              {
+                "at": 0.85,
+                "x": 0,
+                "opacity": 1
+              },
+              {
+                "at": 1,
+                "x": 0.1,
+                "opacity": 0
+              }
+            ],
+            "ease": "out"
+          }
+        ]
+      }
+    },
+    {
+      "name": "箭头指向右侧",
+      "params": {
+        "layers": [
+          {
+            "type": "shape",
+            "shape": "arrow",
+            "x": 0.62,
+            "y": 0.55,
+            "w": 0.2,
+            "h": 0.08,
+            "keyframes": [
+              {
+                "at": 0,
+                "x": -0.1,
+                "opacity": 0
+              },
+              {
+                "at": 0.3,
+                "x": 0,
+                "opacity": 1
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": "看这里",
+            "x": 0.62,
+            "y": 0.45,
+            "size": 56,
+            "keyframes": [
+              {
+                "at": 0.2,
+                "opacity": 0
+              },
+              {
+                "at": 0.4,
+                "opacity": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "图片缓慢推近",
+      "params": {
+        "layers": [
+          {
+            "type": "image",
+            "x": 0.5,
+            "y": 0.5,
+            "w": 0.6,
+            "h": 0.6,
+            "keyframes": [
+              {
+                "at": 0,
+                "scale": 0.9,
+                "opacity": 0
+              },
+              {
+                "at": 0.15,
+                "opacity": 1
+              },
+              {
+                "at": 1,
+                "scale": 1.12
+              }
+            ],
+            "ease": "linear"
+          }
+        ]
+      }
+    }
+  ],
+  "engine": "remotion",
+  "source": "internal",
+  "license": "internal",
+  "status": "library"
+}

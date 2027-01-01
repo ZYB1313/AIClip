@@ -1,6 +1,6 @@
 // Zod schemas: the single source of truth for every project JSON file (AGENTS.md).
 import { z } from 'zod';
-import { INTENTS, STYLE_PRESETS } from './constants';
+import { INTENTS, STYLE_PRESETS, TRANSITIONS } from './constants';
 
 const id = z.string().min(1);
 const relPath = z.string().min(1).refine((p) => !/^[a-zA-Z]:|^[\\/]/.test(p), 'path must be relative to the project root');
@@ -270,7 +270,7 @@ export type ShotStatus = z.infer<typeof ShotStatusSchema>;
 export const VisualTypeSchema = z.enum(['speaker', 'broll', 'motion', 'chart', 'screenshot', 'ai-visual']);
 export type VisualType = z.infer<typeof VisualTypeSchema>;
 export const TransitionSchema = z.object({
-  type: z.enum(['cut', 'match-cut', 'cut-on-action', 'whip-pan', 'zoom', 'dissolve', 'wipe', 'mask']),
+  type: z.enum(TRANSITIONS),
   durationFrames: z.number().int().nonnegative().default(0),
 });
 export const RefUseSchema = z.object({
@@ -401,12 +401,21 @@ export type QaReport = z.infer<typeof QaReportSchema>;
 
 // ---------------------------------------------------------------- effect manifest.json
 export const ParamSpecSchema = z.object({
-  type: z.enum(['string', 'number', 'boolean', 'color', 'string[]', 'number[]', 'asset']),
+  /** text = multi-line; enum = options; asset = assetId (resolved to { src, kind } at render); keyframes / layers = structured editors */
+  type: z.enum(['string', 'text', 'number', 'boolean', 'color', 'enum', 'string[]', 'number[]', 'asset', 'keyframes', 'layers']),
   default: z.unknown().optional(),
+  /** short field label shown in the inspector */
+  label: z.string().optional(),
   description: z.string().default(''),
+  options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
+  /** for asset params: which kinds of material fit */
+  accept: z.array(z.enum(['video', 'image'])).optional(),
   min: z.number().optional(),
   max: z.number().optional(),
+  step: z.number().optional(),
 });
+export type ParamSpec = z.infer<typeof ParamSpecSchema>;
+export const EffectPresetSchema = z.object({ name: z.string(), params: z.record(z.string(), z.unknown()) });
 export const EffectManifestSchema = z.object({
   id,
   name: z.string(),
@@ -424,6 +433,8 @@ export const EffectManifestSchema = z.object({
   source: z.string().default('internal'),
   license: z.string().default('internal'),
   status: z.enum(['library', 'candidate']).default('library'),
+  /** one-click starting points shown in the inspector and the dictionary */
+  presets: z.array(EffectPresetSchema).default([]),
 });
 export type EffectManifest = z.infer<typeof EffectManifestSchema>;
 

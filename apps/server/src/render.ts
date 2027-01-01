@@ -16,7 +16,9 @@ let mediaBase = '';
 export function setMediaBase(url: string) {
   mediaBase = url.replace(/\/$/, '');
 }
-export function mediaUrl(projectId: string, rel: string): string {
+/** URL of a project file. `browser`: a same-origin path for the UI (its session cookie authenticates; no token in the page). */
+export function mediaUrl(projectId: string, rel: string, browser = false): string {
+  if (browser) return `/api/projects/${projectId}/files/${rel.split('/').map(encodeURIComponent).join('/')}`;
   if (!mediaBase) throw new Error('media base URL not set (server not listening yet)');
   const k = env.token ? `?k=${encodeURIComponent(env.token)}` : '';
   return `${mediaBase}/api/projects/${projectId}/files/${rel.split('/').map(encodeURIComponent).join('/')}${k}`;

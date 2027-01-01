@@ -115,5 +115,30 @@ export const DICTIONARY_CATEGORIES = [
   '剪辑与转场',
   '时间与节奏',
   '图形与文字',
+  '画面与素材',
+  '代码生成',
   '合成与特效',
 ] as const;
+
+/**
+ * Shot transitions. Layer transitions move the shot's motion layer (or a full-frame shot) over the footage
+ * beneath; cut effects (FRAME_TRANSITIONS) act on the whole picture and also work on plain speaker shots.
+ */
+export const TRANSITIONS = ['cut', 'dissolve', 'slide-left', 'slide-right', 'slide-up', 'wipe', 'iris', 'whip', 'zoom-punch', 'flash', 'blur', 'glitch', 'shake', 'match-cut', 'cut-on-action', 'whip-pan', 'zoom', 'mask'] as const;
+export type TransitionType = (typeof TRANSITIONS)[number];
+export const FRAME_TRANSITIONS: readonly TransitionType[] = ['zoom-punch', 'flash', 'blur', 'glitch', 'shake'];
+export const TRANSITION_LABELS: Partial<Record<TransitionType, string>> = {
+  cut: '硬切',
+  dissolve: '叠化',
+  'slide-left': '从右推入',
+  'slide-right': '从左推入',
+  'slide-up': '从下推入',
+  wipe: '擦除',
+  iris: '圆形展开',
+  whip: '甩镜',
+  'zoom-punch': '推近冲击',
+  flash: '闪白',
+  blur: '模糊聚焦',
+  glitch: '故障',
+  shake: '震动',
+};

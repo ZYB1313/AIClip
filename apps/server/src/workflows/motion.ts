@@ -12,15 +12,46 @@ import { readTimeline } from './roughcut';
 import { gateway, type Services } from './services';
 import { loadEffects, loadShotPlan } from './storyboard';
 
+const KeyframeZ = z.object({
+  at: z.coerce.number().min(0).max(1),
+  x: z.coerce.number().optional(),
+  y: z.coerce.number().optional(),
+  scale: z.coerce.number().optional(),
+  rotate: z.coerce.number().optional(),
+  opacity: z.coerce.number().min(0).max(1).optional(),
+});
+const EaseZ = z.enum(['linear', 'out', 'inOut', 'in', 'spring']);
+const LayerZ = z
+  .object({
+    type: z.enum(['text', 'image', 'video', 'shape']),
+    text: z.string().optional(),
+    media: z.string().optional(),
+    shape: z.enum(['rect', 'circle', 'line', 'arrow']).optional(),
+    color: z.string().optional(),
+    font: z.string().optional(),
+    size: z.coerce.number().optional(),
+    x: z.coerce.number().optional(),
+    y: z.coerce.number().optional(),
+    w: z.coerce.number().optional(),
+    h: z.coerce.number().optional(),
+    keyframes: z.array(KeyframeZ).max(24).optional(),
+    ease: EaseZ.optional(),
+  })
+  .strip();
+
 /** Zod schema from an effect manifest's paramsSchema (defaults applied, unknown keys kept out). */
 export function paramsZod(m: EffectManifest): ZodType<Record<string, unknown>> {
   const shape: Record<string, ZodType> = {};
   for (const [k, spec] of Object.entries(m.paramsSchema)) {
     let t: ZodType;
     switch (spec.type) {
-      case 'number':
-        t = z.coerce.number();
+      case 'number': {
+        let n = z.coerce.number();
+        if (spec.min !== undefined) n = n.min(spec.min);
+        if (spec.max !== undefined) n = n.max(spec.max);
+        t = n;
         break;
+      }
       case 'boolean':
         t = z.boolean();
         break;
@@ -30,14 +61,49 @@ export function paramsZod(m: EffectManifest): ZodType<Record<string, unknown>> {
       case 'number[]':
         t = z.array(z.coerce.number());
         break;
+      case 'enum': {
+        const values = (spec.options ?? []).map((o) => o.value);
+        t = values.length ? z.enum(values as [string, ...string[]]) : z.string();
+        break;
+      }
+      case 'keyframes':
+        t = z.array(KeyframeZ).max(24);
+        break;
+      case 'layers':
+        t = z.array(LayerZ).max(12);
+        break;
       default:
+        // string, text, color, asset (an assetId, resolved to a media URL at render time)
         t = z.string();
     }
     shape[k] = spec.default !== undefined ? (t as z.ZodType).default(spec.default as never) : t.optional();
   }
-  // generic layout tweaks understood by ShotComposition (review fixes)
+  // universal layer controls understood by ShotComposition: layout tweaks and keyframe motion
   for (const k of ['_scale', '_dx', '_dy']) shape[k] = z.coerce.number().optional();
+  shape._keyframes = z.array(KeyframeZ).max(24).optional();
+  shape._ease = EaseZ.optional();
   return z.object(shape) as unknown as ZodType<Record<string, unknown>>;
+}
+
+/**
+ * Params reference project material by assetId. Before rendering, every string that names an asset of this
+ * project is replaced by { src, kind, durationSec } with a URL the renderer can fetch (proxy for previews).
+ */
+export function resolveMedia(s: Services, h: ProjectHandle, params: Record<string, unknown>, quality: 'proxy' | 'raw', browser = false): Record<string, unknown> {
+  const assets = new Map(s.projects.assets(h).assets.map((a) => [a.id, a]));
+  const walk = (v: unknown): unknown => {
+    if (typeof v === 'string') {
+      const a = assets.get(v);
+      if (!a) return v;
+      const rel = quality === 'proxy' && a.proxyPath ? a.proxyPath : a.path;
+      const kind = a.probe.hasVideo && a.probe.duration > 0.2 && !['image', 'screenshot'].includes(a.kind) ? 'video' : 'image';
+      return { src: mediaUrl(h.id, rel, browser), kind, durationSec: a.probe.duration };
+    }
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+    return v;
+  };
+  return walk(params) as Record<string, unknown>;
 }
 
 export interface BgSegment {
@@ -48,7 +114,7 @@ export interface BgSegment {
 }
 
 /** A-roll segments under [start,end) of the timeline, as URLs the renderer fetches from this server. */
-export function backgroundFor(s: Services, h: ProjectHandle, tl: Timeline, start: number, end: number, quality: 'proxy' | 'raw'): BgSegment[] {
+export function backgroundFor(s: Services, h: ProjectHandle, tl: Timeline, start: number, end: number, quality: 'proxy' | 'raw', browser = false): BgSegment[] {
   const assets = s.projects.assets(h).assets;
   const out: BgSegment[] = [];
   for (const c of tl.tracks.find((t) => t.id === 'a_roll')?.clips ?? []) {
@@ -58,12 +124,12 @@ export function backgroundFor(s: Services, h: ProjectHandle, tl: Timeline, start
     const asset = assets.find((x) => x.id === c.assetId);
     if (!asset || !asset.probe.hasVideo) continue;
     const rel = quality === 'proxy' && asset.proxyPath ? asset.proxyPath : asset.path;
-    out.push({ src: mediaUrl(h.id, rel), from: a - start, startFrom: c.srcInFrame + (a - c.tlStartFrame), durationInFrames: b - a });
+    out.push({ src: mediaUrl(h.id, rel, browser), from: a - start, startFrom: c.srcInFrame + (a - c.tlStartFrame), durationInFrames: b - a });
   }
   return out;
 }
 
-export function shotProps(s: Services, h: ProjectHandle, tl: Timeline, shot: Shot, quality: 'proxy' | 'raw', volume: number) {
+export function shotProps(s: Services, h: ProjectHandle, tl: Timeline, shot: Shot, quality: 'proxy' | 'raw', volume: number, browser = false) {
   return {
     width: tl.width,
     height: tl.height,
@@ -71,9 +137,9 @@ export function shotProps(s: Services, h: ProjectHandle, tl: Timeline, shot: Sho
     durationInFrames: shot.endFrame - shot.startFrame,
     effectId: shot.customComponent ? undefined : shot.effectId,
     customId: shot.customComponent ? shot.id : undefined,
-    params: shot.params,
+    params: resolveMedia(s, h, shot.params, quality, browser),
     layout: shot.layout,
-    background: { volume, segments: backgroundFor(s, h, tl, shot.startFrame, shot.endFrame, quality) },
+    background: { volume, segments: backgroundFor(s, h, tl, shot.startFrame, shot.endFrame, quality, browser) },
     transitionIn: shot.transitionIn,
     transitionOut: shot.transitionOut,
   };
@@ -82,7 +148,9 @@ export function shotProps(s: Services, h: ProjectHandle, tl: Timeline, shot: Sho
 const COMPONENT_SYSTEM = `你是 Remotion 动效设计师。为一个镜头写一个 React 组件（TypeScript）。
 只借鉴参考的视觉语言（运动、构图、节奏、字体），不复制内容。只能 import 'remotion' 和 '../components/tokens'。
 组件签名：export const <Name> = ({ params, width, height, fps, durationInFrames }: EffectProps<any>) => JSX。
-使用 tokens 里的 color/font/ease/safe/unit/life/pop，文字留在安全区内，扁平克制，不用渐变发光。`;
+使用 tokens 里的 color/font/ease/safe/unit/life/pop，文字留在安全区内，扁平克制，不用渐变发光。
+需要素材时用 mediaOf(params.xxx) 得到 { src, kind }（视频用 OffthreadVideo，图片用 Img）；需要关键帧运动时用 sampleKeyframes(keyframes, frame / durationInFrames)；字体用 fontFamily('serif'|'sans'|'kai'|'display')。
+镜头的整体位置、缩放、关键帧和转场由外层统一处理，组件里不要重复实现。`;
 
 /** Deterministic custom component used by the mock provider: a title card built from the shot text. */
 export function mockComponent(name: string, text: string): string {

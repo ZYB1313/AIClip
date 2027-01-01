@@ -15,6 +15,11 @@ const target = () => {
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // Built-in effect templates are shared with the renderer: the live preview imports them from seed/.
+  resolve: {
+    alias: { '@seed': resolve(__dirname, '../../seed/remotion/src'), remotion: resolve(__dirname, 'node_modules/remotion') },
+    dedupe: ['react', 'react-dom', 'remotion'],
+  },
   server: {
     port: 5173,
     host: '127.0.0.1',

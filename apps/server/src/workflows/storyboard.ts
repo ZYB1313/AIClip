@@ -54,13 +54,18 @@ const DecisionSchema = z.object({
 type Decision = z.infer<typeof DecisionSchema>['shots'][number];
 
 /** Rule-based storyboard (mock provider): most shots keep the speaker; 2–4 signature motion shots. */
-export function heuristicStoryboard(sentences: Sentence[], effects: EffectManifest[]): Decision[] {
+export function heuristicStoryboard(sentences: Sentence[], effects: EffectManifest[], materials: string[] = []): Decision[] {
   const has = (id: string) => effects.some((e) => e.id === id);
+  let nextMaterial = 0;
   const hi = highlightIndex(sentences);
   const decisions: (Decision & { priority: number })[] = sentences.map((s, i) => {
     const text = strip(s.text);
     const nums = findNumbers(text);
     const base = { segmentId: s.segmentId, params: {}, acceptance: [] as string[], priority: 0 };
+    const intro = text.match(/我(?:是|叫)([\u4e00-\u9fa5]{2,3}?|[A-Za-z]{2,12})(?=[，,。\s]|做|在|来自|今天|$)/);
+    if (intro && i <= 2 && has('lower-third')) {
+      return { ...base, priority: 2, intent: 'roles', intentNote: '自我介绍，用人名条告诉观众是谁在说话', visualType: 'motion', layout: 'overlay', effectId: 'lower-third', params: { name: intro[1], title: '', style: 'bar' }, acceptance: ['人名条在下三分之一，不压字幕', ...GENERIC_ACCEPT] };
+    }
     if (i === 0 || /感谢|谢谢|再见|下期/.test(text)) return { ...base, intent: 'emotion', intentNote: i === 0 ? '开场打招呼，保持人物出镜建立信任' : '收尾致谢，保持人物出镜', visualType: 'speaker', layout: 'overlay' };
     if (nums.length >= 3 && has('chart-build')) {
       return { ...base, priority: 3, intent: 'compare', intentNote: '多组数据对比，用图表让差异一眼可见', visualType: 'chart', layout: 'fullframe', effectId: 'chart-build', params: { title: text.slice(0, 14), labels: nums.map((n) => n.raw), values: nums.map((n) => n.value), unit: nums[0].unit }, acceptance: ['柱子高度与数值成比例', ...GENERIC_ACCEPT] };
@@ -88,6 +93,9 @@ export function heuristicStoryboard(sentences: Sentence[], effects: EffectManife
     if (/对比|相比|而是|不是.*而|vs|VS/.test(text) && has('floating-cards')) {
       const parts = text.split(/[，,]|而是|相比/).map((x) => x.trim()).filter(Boolean).slice(0, 2);
       return { ...base, priority: 2, intent: 'compare', intentNote: '两种做法并排，突出差异', visualType: 'motion', layout: 'overlay', effectId: 'floating-cards', params: { items: parts }, acceptance: GENERIC_ACCEPT };
+    }
+    if (/演示|界面|截图|你看|如图|看这个|画面里|屏幕/.test(text) && nextMaterial < materials.length && has('picture-in-picture')) {
+      return { ...base, priority: 3, intent: 'belief', intentNote: '说到要看的东西，把素材放进画中画', visualType: 'broll', layout: 'overlay', effectId: 'picture-in-picture', params: { media: materials[nextMaterial++], mode: 'inset', corner: 'tr', size: 0.4 }, acceptance: ['小窗不挡人脸', ...GENERIC_ACCEPT] };
     }
     if (/竟然|没想到|居然|！|!/.test(text) && has('dolly-zoom')) {
       return { ...base, priority: 1, intent: 'surprise', intentNote: '意外感：变焦推近', visualType: 'motion', layout: 'fullframe', effectId: 'dolly-zoom', params: { caption: text.slice(0, 16) }, acceptance: GENERIC_ACCEPT };
@@ -132,6 +140,8 @@ export function storyboardHandler(s: Services) {
     const captions = readJsonIf(join(h.root, FILES.captions), CaptionsFileSchema)?.captions ?? [];
     const sentences = sentencesFrom(captions);
     const effects = loadEffects(h.root);
+    // B-roll, images and screenshots the editor imported: candidates for picture-in-picture
+    const materials = s.projects.assets(h).assets.filter((a) => ['broll', 'image', 'screenshot'].includes(a.kind)).map((a) => a.id);
     ctx.ensureBudget();
     ctx.progress(0.2, '分析口播与节奏');
     const llm = await gateway().llm('llm.plan');
@@ -143,9 +153,10 @@ export function storyboardHandler(s: Services) {
         `粗剪后的口播句子：\n${sentences.map((x) => `[${x.segmentId}] ${x.text}`).join('\n')}`,
         `可用效果模板（effectId · 名称 · 适用意图 · 参数）：\n${effects.map((e) => `${e.id} · ${e.name} · ${e.intents.join('/')} · ${Object.keys(e.paramsSchema).join(',')}`).join('\n')}`,
         audioPlan ? `音乐方案：${audioPlan.notes}；重点：${JSON.stringify(audioPlan.highlights)}` : '（没有音乐方案）',
+        materials.length ? `可用素材（画中画/分屏的 media 参数填 assetId）：${s.projects.assets(h).assets.filter((a) => materials.includes(a.id)).map((a) => `${a.id}=${a.originalName}`).join('；')}` : '（没有 B-roll/图片素材）',
         '每句输出一个镜头：{"shots":[{"segmentId","intent","intentNote","visualType","layout","effectId","params","acceptance"}]}。',
       ].join('\n\n'),
-      mock: () => ({ shots: heuristicStoryboard(sentences, effects) }),
+      mock: () => ({ shots: heuristicStoryboard(sentences, effects, materials) }),
     });
     ctx.usage(res.usage, res.source, gateway().config('llm.plan'));
     // Map decisions onto frames; shots tile the whole timeline (gaps go to the previous shot).

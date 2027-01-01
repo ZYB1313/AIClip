@@ -21,7 +21,9 @@
     "accept:slice4": "tsx scripts/accept/slice4.ts",
     "stage": "node scripts/stage-resources.mjs",
     "accept:desktop": "tsx scripts/accept/sidecar.ts",
-    "accept:slice7": "tsx scripts/accept/slice7.ts"
+    "accept:slice7": "tsx scripts/accept/slice7.ts",
+    "accept:motion": "tsx scripts/accept/motion.ts",
+    "build:desktop": "node scripts/build-desktop.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
