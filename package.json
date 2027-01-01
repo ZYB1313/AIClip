@@ -1,5 +1,5 @@
 {
-  "name": "vibedeck",
+  "name": "aiclip",
   "private": true,
   "type": "module",
   "version": "0.1.0",
@@ -8,9 +8,9 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "pnpm --parallel --filter @vibedeck/server --filter @vibedeck/web dev",
-    "dev:server": "pnpm --filter @vibedeck/server dev",
-    "build": "pnpm --filter @vibedeck/web build && pnpm --filter @vibedeck/server build",
+    "dev": "pnpm --parallel --filter @aiclip/server --filter @aiclip/web dev",
+    "dev:server": "pnpm --filter @aiclip/server dev",
+    "build": "pnpm --filter @aiclip/web build && pnpm --filter @aiclip/server build",
     "start": "node apps/server/dist/server.mjs",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
@@ -18,10 +18,13 @@
     "accept:slice1": "tsx scripts/accept/slice1.ts",
     "accept:slice2": "tsx scripts/accept/slice2.ts",
     "accept:slice3": "tsx scripts/accept/slice3.ts",
-    "accept:slice4": "tsx scripts/accept/slice4.ts"
+    "accept:slice4": "tsx scripts/accept/slice4.ts",
+    "stage": "node scripts/stage-resources.mjs",
+    "accept:desktop": "tsx scripts/accept/sidecar.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
     "tsx": "^4.23.18",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"

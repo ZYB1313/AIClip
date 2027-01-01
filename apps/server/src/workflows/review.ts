@@ -2,7 +2,7 @@
 // comments into shot changes, re-renders only the affected shots and proposes an A/B for the human.
 import { join } from 'node:path';
 import { z } from 'zod';
-import { FILES, formatTimecode, ReviewsSchema, type Comment, type EffectManifest, type Reviews, type Shot } from '@vibedeck/core';
+import { FILES, formatTimecode, ReviewsSchema, type Comment, type EffectManifest, type Reviews, type Shot } from '@aiclip/core';
 import type { JobContext } from '../jobs';
 import { newId, nowIso, readJsonIf, writeJsonVersioned } from '../fsutil';
 import type { ProjectHandle } from '../projects';

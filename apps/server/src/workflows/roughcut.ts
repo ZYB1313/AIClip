@@ -25,7 +25,7 @@ import {
   type Timeline,
   type Transcript,
   type Word,
-} from '@vibedeck/core';
+} from '@aiclip/core';
 import type { JobContext } from '../jobs';
 import { exportClips } from '../media';
 import { hashJson, newId, nowIso, readJson, readJsonIf, writeFileAtomic, writeJsonVersioned } from '../fsutil';

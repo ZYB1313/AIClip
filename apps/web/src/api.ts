@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
-import type { Asset, JobEvent, JobRecord, Project } from '@vibedeck/core';
+import type { Asset, JobEvent, JobRecord, Project } from '@aiclip/core';
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {

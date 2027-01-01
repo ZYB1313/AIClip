@@ -1,7 +1,7 @@
 // MediaService: every FFmpeg/ffprobe operation the workflows use.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import type { Probe } from '@vibedeck/core';
+import type { Probe } from '@aiclip/core';
 import { ffmpeg, ffmpegPath, ffprobeJson, run } from './bin';
 import { fontsDir } from './env';
 

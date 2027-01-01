@@ -3,7 +3,7 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z, type ZodType } from 'zod';
-import { assertShotTransition, DIRS, FILES, ShotPlanSchema, type EffectManifest, type Shot, type ShotPlan, type Timeline } from '@vibedeck/core';
+import { assertShotTransition, DIRS, FILES, ShotPlanSchema, type EffectManifest, type Shot, type ShotPlan, type Timeline } from '@aiclip/core';
 import type { JobContext } from '../jobs';
 import { hashJson, nowIso, toRel, writeJsonVersioned } from '../fsutil';
 import type { ProjectHandle } from '../projects';

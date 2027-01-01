@@ -83,3 +83,19 @@ Date: 2026-12-31 · Result: **15/15 PASS** (~9 min, 1080p Remotion renders on an
 | Retro proposes AGENTS.md rules from comments as a diff; accepted rule written, old version archived | PASS |
 | Cost report per job type; Skill export (SKILL.md + effect manifests) | PASS |
 | Raw footage untouched (hash + read-only) | PASS |
+
+## Slices 5–6: Desktop Shell Contract and Staged Resources (`pnpm stage && pnpm accept:desktop`)
+
+Date: 2026-12-31 · Result: **7/7 PASS** (~220 s). Staged `resources/` = 835 MB.
+
+| Check | Result |
+|---|---|
+| Staged service starts from `resources/runtime/node.exe` and prints `AICLIP_READY` | PASS (12 s cold start) |
+| `/health` public; API returns 401 without the launch token | PASS |
+| `/?token=` → HttpOnly cookie → UI served | PASS |
+| FFmpeg resolved from `resources/bin`, PATH has no Node/FFmpeg/Chrome | PASS |
+| Remotion shot renders with the bundled Chrome Headless Shell and runtime | PASS |
+| 1080p final MP4 exported in production mode | PASS |
+| Closing stdin stops the service; no Node process left | PASS (exit 0 after 59 ms) |
+
+Not verified here: compiling the Tauri shell and the NSIS installer (no Rust toolchain on this machine; C: is full). See `docs/DESKTOP.md`.

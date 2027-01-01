@@ -91,7 +91,7 @@ try {
   const cq = (await api('POST', `/api/projects/${id}/qa/${bad.id}/comment`)).comment;
   check('QA finding becomes a review comment (author vlm/measure)', cq.author === 'vlm' && cq.shotId === target.id);
 
-  const md = await (await fetch(`${url}/api/projects/${id}/reviews.md`, { headers: { 'x-vibedeck-token': process.env.VIBEDECK_TOKEN ?? '' } })).text();
+  const md = await (await fetch(`${url}/api/projects/${id}/reviews.md`, { headers: { 'x-aiclip-token': process.env.AICLIP_TOKEN ?? '' } })).text();
   check('Markdown export groups comments by shot', md.includes(`## ${mA.id}`) && md.includes('## 全局') && md.includes('挡住脸了'));
   console.log(`\nproject: ${root}\nelapsed: ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 } finally {

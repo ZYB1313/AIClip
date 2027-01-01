@@ -1,13 +1,13 @@
 # AGENTS.md: Rules for Coding AIs Working on This Repo
 
-> This file is for the AIs that **build VibeDeck** (Codex, Claude Code, …).
-> It is not the `AGENTS.md` that VibeDeck writes into each *video project*. That template will live at `seed/AGENTS.md` (plan Appendix B).
+> This file is for the AIs that **build AIClip** (Codex, Claude Code, …).
+> It is not the `AGENTS.md` that AIClip writes into each *video project*. That template will live at `seed/AGENTS.md` (plan Appendix B).
 
 ## What This Repo Is
 
-**AIClip** is the repository for **VibeDeck**, a personal AI editing workbench for Windows. It is a Tauri 2 shell that hosts a local web UI, served by a bundled Node (Fastify) service. That service drives FFmpeg, Remotion, SQLite and STT/LLM/VLM APIs over a project folder that is the source of truth.
+**AIClip** is the repository for **AIClip**, a personal AI editing workbench for Windows. It is a Tauri 2 shell that hosts a local web UI, served by a bundled Node (Fastify) service. That service drives FFmpeg, Remotion, SQLite and STT/LLM/VLM APIs over a project folder that is the source of truth.
 
-- Spec: [`docs/plan/vibedeck-plan-en.md`](docs/plan/vibedeck-plan-en.md). Read the relevant sections before working on a slice.
+- Spec: [`docs/plan/aiclip-plan-en.md`](docs/plan/aiclip-plan-en.md). Read the relevant sections before working on a slice.
 - Pre-work review, open decisions and slice breakdown: [`docs/PREFLIGHT.md`](docs/PREFLIGHT.md). Its Decisions log overrides the plan where they differ.
 - Current stage: **preparation, no code yet.** Next: slice 1 (local web vertical slice).
 
@@ -46,7 +46,7 @@
 
 - Never commit API keys, tokens, `.env` files, logs that contain keys, raw footage, music, or downloaded reference videos.
 - Sample material for tests lives outside the repo, referenced by environment variable (see `docs/PREFLIGHT.md` D2).
-- API keys belong in Windows Credential Manager, or in dev in `%APPDATA%\VibeDeck`. Never in a project folder, the frontend, or logs.
+- API keys belong in Windows Credential Manager, or in dev in `%APPDATA%\AIClip`. Never in a project folder, the frontend, or logs.
 
 ## Workflow
 

@@ -14,29 +14,37 @@ function findRepoRoot(start: string): string {
 }
 
 const repoRoot = findRepoRoot(process.cwd());
-const appData = process.env.APPDATA ?? join(homedir(), 'AppData', 'Roaming');
 const localAppData = process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local');
+/**
+ * Everything AIClip writes outside project folders (settings, caches, logs, temp files incl. Remotion's
+ * frame buffers and Chrome profiles) lives under one data root. It defaults to D:\AIClip Data when a D:
+ * drive exists, so the system drive is not filled; AICLIP_DATA_DIR overrides it. API keys are not here:
+ * they go to Windows Credential Manager.
+ */
+const dataRoot = resolve(process.env.AICLIP_DATA_DIR ?? (existsSync('D:\\') ? 'D:\\AIClip Data' : join(localAppData, 'AIClip')));
 
 export const env = {
-  isProd: process.env.VIBEDECK_MODE === 'production',
-  port: Number(process.env.VIBEDECK_PORT ?? process.env.PORT ?? 4317),
+  isProd: process.env.AICLIP_MODE === 'production',
+  port: Number(process.env.AICLIP_PORT ?? process.env.PORT ?? 4317),
   host: '127.0.0.1',
   /** one-time per-launch token; empty in development */
-  token: process.env.VIBEDECK_TOKEN ?? '',
+  token: process.env.AICLIP_TOKEN ?? '',
   repoRoot,
   /** resources/ in production, repo root in development */
-  resourcesDir: resolve(process.env.VIBEDECK_RESOURCES_DIR ?? repoRoot),
-  configDir: resolve(process.env.VIBEDECK_CONFIG_DIR ?? join(appData, 'VibeDeck')),
-  cacheDir: resolve(process.env.VIBEDECK_CACHE_DIR ?? join(localAppData, 'VibeDeck', 'cache')),
-  logDir: resolve(process.env.VIBEDECK_LOG_DIR ?? join(localAppData, 'VibeDeck', 'logs')),
-  projectsRootDefault: resolve(process.env.VIBEDECK_PROJECTS_ROOT ?? 'D:\\VibeDeck Projects'),
-  webDir: resolve(process.env.VIBEDECK_WEB_DIR ?? join(repoRoot, 'apps', 'web', 'dist')),
+  resourcesDir: resolve(process.env.AICLIP_RESOURCES_DIR ?? repoRoot),
+  dataRoot,
+  configDir: resolve(process.env.AICLIP_CONFIG_DIR ?? join(dataRoot, 'config')),
+  cacheDir: resolve(process.env.AICLIP_CACHE_DIR ?? join(dataRoot, 'cache')),
+  logDir: resolve(process.env.AICLIP_LOG_DIR ?? join(dataRoot, 'logs')),
+  tempDir: resolve(process.env.AICLIP_TEMP_DIR ?? join(dataRoot, 'temp')),
+  projectsRootDefault: resolve(process.env.AICLIP_PROJECTS_ROOT ?? 'D:\\AIClip Projects'),
+  webDir: resolve(process.env.AICLIP_WEB_DIR ?? join(repoRoot, 'apps', 'web', 'dist')),
 };
 
 // Development convenience: the labelled mock STT reads known scripts of the synthetic samples.
-if (!env.isProd && !process.env.VIBEDECK_MOCK_FIXTURES) {
-  const f = join(resolve(process.env.VIBEDECK_SAMPLES ?? 'D:\\VibeDeck Samples'), 'fixtures');
-  if (existsSync(f)) process.env.VIBEDECK_MOCK_FIXTURES = f;
+if (!env.isProd && !process.env.AICLIP_MOCK_FIXTURES) {
+  const f = join(resolve(process.env.AICLIP_SAMPLES ?? 'D:\\AIClip Samples'), 'fixtures');
+  if (existsSync(f)) process.env.AICLIP_MOCK_FIXTURES = f;
 }
 
 /** Where bundled binaries live: resources/bin/win64 (prod) or vendor/bin/win64 (dev). */
@@ -55,5 +63,7 @@ export function fontsDir(): string {
 }
 
 export function ensureDirs(): void {
-  for (const d of [env.configDir, env.cacheDir, env.logDir]) mkdirSync(d, { recursive: true });
+  for (const d of [env.configDir, env.cacheDir, env.logDir, env.tempDir]) mkdirSync(d, { recursive: true });
+  // os.tmpdir() (used by Remotion, Chrome and FFmpeg helpers) follows these variables
+  process.env.TEMP = process.env.TMP = process.env.TMPDIR = env.tempDir;
 }

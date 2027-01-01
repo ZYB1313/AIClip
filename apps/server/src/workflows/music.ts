@@ -1,7 +1,7 @@
 // music-plan: analyse BGM (beatmap.json) and plan entrances, exits, pauses and the climax (audio_plan.json).
 import { join } from 'node:path';
 import { z } from 'zod';
-import { advanceStage, AudioPlanSchema, BeatmapSchema, CaptionsFileSchema, FILES, frameToSec, secToFrame, type AudioPlan, type Beatmap, type BeatmapTrack, type Caption } from '@vibedeck/core';
+import { advanceStage, AudioPlanSchema, BeatmapSchema, CaptionsFileSchema, FILES, frameToSec, secToFrame, type AudioPlan, type Beatmap, type BeatmapTrack, type Caption } from '@aiclip/core';
 import { analyzeTrack } from '../audio/beats';
 import { cacheGet, cachePut, projectDb } from '../db';
 import type { JobContext } from '../jobs';

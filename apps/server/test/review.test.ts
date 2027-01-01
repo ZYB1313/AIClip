@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Shot } from '@vibedeck/core';
+import type { Shot } from '@aiclip/core';
 import { heuristicFix } from '../src/workflows/review';
 
 const shot = { id: 'S04', text: '它的速度比手工剪辑快三倍。', effectId: 'count-up', params: { to: 3, unit: '倍', label: '速度' }, layout: 'overlay', visualType: 'motion' } as unknown as Shot;

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Segment } from '@vibedeck/core';
+import type { Segment } from '@aiclip/core';
 import { emptyUsage, type AiResult, type JsonRequest, type LlmProvider, type SttProvider, type SttRequest } from './types';
 
 const MOCK_SOURCE = (model: string) => ({ provider: 'mock', model, mock: true });
@@ -53,14 +53,14 @@ export function spreadWords(text: string, start: number, end: number, idPrefix: 
 
 /**
  * Mock STT. Two clearly labelled modes:
- *  - fixture: `$VIBEDECK_MOCK_FIXTURES/<mediaHash>.json` holds the known script of a test clip
+ *  - fixture: `$AICLIP_MOCK_FIXTURES/<mediaHash>.json` holds the known script of a test clip
  *  - placeholder: one segment per detected speech range, text "〔模拟转写·第N段〕"
  */
 export class MockStt implements SttProvider {
   readonly id = 'mock';
   readonly mock = true;
   model = 'placeholder';
-  constructor(private fixturesDir = process.env.VIBEDECK_MOCK_FIXTURES ?? '') {}
+  constructor(private fixturesDir = process.env.AICLIP_MOCK_FIXTURES ?? '') {}
 
   async transcribe(req: SttRequest): Promise<AiResult<{ segments: Segment[] }>> {
     const fixture = this.fixturesDir ? join(this.fixturesDir, `${req.mediaHash}.json`) : '';

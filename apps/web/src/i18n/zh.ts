@@ -1,6 +1,6 @@
 // All UI strings live here (PREFLIGHT D4). Add an English dictionary with the same shape later.
 export const zh = {
-  app: { name: 'VibeDeck', tagline: '个人 AI 剪辑驾驶舱' },
+  app: { name: 'AIClip', tagline: '个人 AI 剪辑驾驶舱' },
   nav: { lobby: '项目大厅', roughcut: '粗剪室', director: '导演室', review: '审片室', assets: '素材库', settings: '设置' },
   top: { version: '版本', saved: '已自动保存', cost: '本项目 API', render: '渲染', noProject: '未打开项目', mock: '模拟服务' },
   common: {
@@ -73,7 +73,7 @@ export const zh = {
     empty: '还没有项目。拖入一段口播素材开始吧。',
     root: '项目存放位置',
     openFolder: '打开已有项目文件夹',
-    openPh: '粘贴项目文件夹路径，例如 D:\\VibeDeck Projects\\第3期',
+    openPh: '粘贴项目文件夹路径，例如 D:\\AIClip Projects\\第3期',
     files: '待导入文件',
     assets: '个素材',
     updated: '更新于',

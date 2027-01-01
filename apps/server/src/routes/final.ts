@@ -1,13 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { FILES } from '@vibedeck/core';
+import { FILES } from '@aiclip/core';
 import { loadRenderReport } from '../workflows/final';
 import { installEffect, listLibrary, promoteShot, setLibraryStatus } from '../workflows/library';
 import { savePlan } from '../workflows/motion';
 import { applyRules, exportSkill, loadRetro, rulesDiff } from '../workflows/retro';
 import { jobProject, type Services } from '../workflows/services';
 import { loadShotPlan } from '../workflows/storyboard';
-import { RetroSchema } from '@vibedeck/core';
+import { RetroSchema } from '@aiclip/core';
 import { writeJsonVersioned } from '../fsutil';
 
 export async function finalRoutes(app: FastifyInstance, s: Services) {

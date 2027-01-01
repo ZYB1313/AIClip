@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { analyzeTrack } from '../src/audio/beats';
 
-const bgm = 'D:\\VibeDeck Samples\\bgm-test-120bpm.wav';
+const bgm = 'D:\\AIClip Samples\\bgm-test-120bpm.wav';
 
 describe.skipIf(!existsSync(bgm))('beat analysis on the synthetic 120 BPM track', () => {
   it('finds tempo, beats and the energy structure', async () => {

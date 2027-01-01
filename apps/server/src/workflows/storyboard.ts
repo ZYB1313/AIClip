@@ -15,7 +15,7 @@ import {
   type EffectManifest,
   type Shot,
   type ShotPlan,
-} from '@vibedeck/core';
+} from '@aiclip/core';
 import type { JobContext } from '../jobs';
 import { nowIso, readJsonIf, writeJsonVersioned } from '../fsutil';
 import type { ProjectHandle } from '../projects';

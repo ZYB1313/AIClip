@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatTimecode, type Comment, type PreviewManifest, type QaReport, type Reviews, type ShotPlan } from '@vibedeck/core';
+import { formatTimecode, type Comment, type PreviewManifest, type QaReport, type Reviews, type ShotPlan } from '@aiclip/core';
 import { api, fileUrl, isActive, latestJob, useProject, useProjectEvents } from '../api';
 import { JobLine } from '../components/Jobs';
 import { zh } from '../i18n/zh';

@@ -1,4 +1,4 @@
-import type { Segment, Source } from '@vibedeck/core';
+import type { Segment, Source } from '@aiclip/core';
 import type { ZodType } from 'zod';
 
 export interface Usage {

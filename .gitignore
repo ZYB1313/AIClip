@@ -16,12 +16,11 @@ src-tauri/gen/
 
 # --- fetched binaries & runtimes (downloaded by scripts, never committed) ---
 vendor/
-resources/runtime/
-resources/bin/
-resources/chrome-headless-shell/
+# staged by scripts/stage-resources.mjs (never committed)
+resources/
 
-# --- VibeDeck runtime state ---
-.vibe/
+# --- AIClip runtime state ---
+.aiclip/
 logs/
 *.log
 

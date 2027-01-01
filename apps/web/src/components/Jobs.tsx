@@ -1,4 +1,4 @@
-import type { JobRecord } from '@vibedeck/core';
+import type { JobRecord } from '@aiclip/core';
 import { api } from '../api';
 import { zh } from '../i18n/zh';
 

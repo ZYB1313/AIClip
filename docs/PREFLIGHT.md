@@ -1,6 +1,6 @@
 # Preflight: Before Any Code Is Written
 
-Status as of 2026-12-31. This file reviews the plan in [`plan/vibedeck-plan-en.md`](plan/vibedeck-plan-en.md) against this machine and the current toolchain. It lists the changes I recommend, the decisions only you can make, and the first slice broken into tasks.
+Status as of 2026-12-31. This file reviews the plan in [`plan/aiclip-plan-en.md`](plan/aiclip-plan-en.md) against this machine and the current toolchain. It lists the changes I recommend, the decisions only you can make, and the first slice broken into tasks.
 
 The plan remains the spec. Where this file recommends a change, the change is adopted only once you approve it, and then it gets recorded in the "Decisions log" at the bottom.
 
@@ -31,7 +31,7 @@ The plan remains the spec. Where this file recommends a change, the change is ad
 **Disk:** C: has **10.8 GB free** and D: has **39.2 GB free**.
 
 - C: is too tight for Rust plus the MSVC Build Tools (several GB, much of it on C: even when the install goes to D:). Free up space on C: before slice 5.
-- Keep video projects on D:, for example `D:\VibeDeck Projects`, rather than the plan's default `Documents\…`. Raw footage, proxies and renders take a few GB per project.
+- Keep video projects on D:, for example `D:\AIClip Projects`, rather than the plan's default `Documents\…`. Raw footage, proxies and renders take a few GB per project.
 
 **Repository:** `github.com/ZYB1313/AIClip` is **public**. Never commit API keys, `.env` files, raw footage, client material or downloaded reference videos. `.gitignore` already excludes media and runtime state.
 
@@ -101,7 +101,7 @@ They are faithful to the blogger's structure and readable for you and for any AI
 Tauri opens `/?token=…`. The server exchanges the token for an HttpOnly cookie and redirects to a clean URL, so the token does not linger in history or logs.
 
 **R11. API key storage.**
-`keytar` is archived. Use `@napi-rs/keyring`, which has prebuilt binaries and reaches Windows Credential Manager. In dev before Tauri exists, a config file under `%APPDATA%\VibeDeck` is acceptable, never inside the repo or a project.
+`keytar` is archived. Use `@napi-rs/keyring`, which has prebuilt binaries and reaches Windows Credential Manager. In dev before Tauri exists, a config file under `%APPDATA%\AIClip` is acceptable, never inside the repo or a project.
 
 **R12. AI provider adapters.**
 Build an **OpenAI-compatible** adapter first, because many providers expose compatible endpoints, then an Anthropic-native one, plus a clearly labelled **mock provider** for tests and keyless demos. Every structured call goes through Zod validation with one repair retry. Settings includes an HTTP proxy field in case overseas APIs need one. No model names are hard-coded; routing is per task in settings.
@@ -143,10 +143,10 @@ Limits: the model cannot hear, still frames cannot judge easing or motion feel, 
 | # | Decision | Status |
 |---|---|---|
 | D1 | AI providers | **Decided:** develop against mock providers only. The VLM is an **image-input** vision API; no video-input APIs (see R15). Real providers are plugged in later through the adapters |
-| D2 | Sample material for acceptance tests | **Decided:** outside the repo, e.g. `D:\VibeDeck Samples\`, referenced by the `VIBEDECK_SAMPLES` env var |
+| D2 | Sample material for acceptance tests | **Decided:** outside the repo, e.g. `D:\AIClip Samples\`, referenced by the `AICLIP_SAMPLES` env var |
 | D3 | Frontend framework (R1) | **Decided:** Vite + React SPA |
 | D4 | UI language | **Decided:** Chinese UI, all strings in one dictionary |
-| D5 | Default root for the *video projects* VibeDeck creates (not this code repo) | **Decided:** `D:\VibeDeck Projects`, outside the repo (changeable on first launch) |
+| D5 | Default root for the *video projects* AIClip creates (not this code repo) | **Decided:** `D:\AIClip Projects`, outside the repo (changeable on first launch) |
 | D6 | Repo visibility and license | **Open:** public with no license today (all rights reserved) |
 
 ---
@@ -158,7 +158,7 @@ Goal from the plan (§9.1): real footage → project → transcription → delet
 1. **Workspace skeleton.** pnpm workspace (`apps/web`, `apps/server`, `packages/core`, `packages/ai`), strict TypeScript, ESLint/Prettier, Vitest, one `pnpm dev` that starts both apps.
 2. **Contracts first.** Zod schemas in `packages/core` for `project.json`, `transcript.json`, `roughcut-plan.json`, `timeline.json`, plus folder-name constants and frame/second helpers. Unit-tested.
 3. **Binary resolution.** `resolveBinary('ffmpeg' | 'ffprobe')` from `vendor/` in dev and `resources/` in prod, never PATH. A fetch script downloads pinned versions and verifies checksums.
-4. **ProjectService.** Create the folder tree 01–10, seed `AGENTS.md`, `project.json` and `.vibe/`. Import raw files (copy, hash, read-only). Version-on-write for JSON artifacts.
+4. **ProjectService.** Create the folder tree 01–10, seed `AGENTS.md`, `project.json` and `.aiclip/`. Import raw files (copy, hash, read-only). Version-on-write for JSON artifacts.
 5. **JobQueue + SSE.** SQLite-backed queue with progress, logs, retry, cost fields and cache key (input hash + params + model). `GET /api/jobs/:id/events`.
 6. **Ingest job.** ffprobe, then the 720p CFR short-GOP proxy, thumbnails or filmstrip, waveform peaks JSON, and the index.
 7. **Transcribe job.** STT adapter (one real provider and a labelled mock), then `transcript.json`, cached by audio hash.
@@ -184,6 +184,11 @@ Goal from the plan (§9.1): real footage → project → transcription → delet
 | 2026-12-31 | Repo initialized, `main` branch, SSH remote | Plan copied to `docs/plan/` |
 | 2026-12-31 | Recommendations R1–R15 adopted | Overrides the plan where they differ (Vite instead of Next.js, Node 24, `node:sqlite`, shared Remotion runtime, segment render + FFmpeg assembly, frame-based time) |
 | 2026-12-31 | D1: mock providers during development; image-input VLM only | Video understanding is built from frames + FFmpeg measurements (R15) |
-| 2026-12-31 | D2: sample material outside the repo | `VIBEDECK_SAMPLES` env var |
+| 2026-12-31 | D2: sample material outside the repo | `AICLIP_SAMPLES` env var |
 | 2026-12-31 | D3: Vite + React SPA; D4: Chinese UI | |
-| 2026-12-31 | D5: video projects default to `D:\VibeDeck Projects` | Replaces the plan's `Documents\VibeDeck Projects` default; user can change it on first launch |
+| 2026-12-31 | D5: video projects default to `D:\AIClip Projects` | Replaces the plan's `Documents\AIClip Projects` default; user can change it on first launch |
+| 2026-12-31 | Product renamed VibeDeck → **AIClip** | Package scope `@aiclip/*`, env vars `AICLIP_*`, ready line `AICLIP_READY`, project state folder `.aiclip/`, keyring service `AIClip`; sample and project folders moved to `D:\AIClip Samples` / `D:\AIClip Projects` |
+| 2026-12-31 | All app data (settings, caches, logs, temp incl. Remotion frames and Chrome profiles) under one data root, default `D:\AIClip Data` when D: exists | User asked not to use the system drive; `AICLIP_DATA_DIR` overrides; API keys stay in Windows Credential Manager. The server points `TEMP`/`TMP` at `<data root>\temp` on start |
+| 2026-12-31 | Shot previews are rendered 720p MP4s (4 stills + video), not an in-browser `@remotion/player` | The player would have to compile each project's own Remotion code in the browser; rendered previews are what the final uses and cost ~20 s per shot |
+| 2026-12-31 | FFmpeg ships as the gyan.dev GPL "essentials" build, as separate executables | Invoked on the command line only (aggregation, not linking); license + source links in `resources/THIRD_PARTY.md`. Swap to an LGPL build if the app is ever distributed commercially |
+| 2026-12-31 | Slice 5/6 verified up to the Rust boundary | Tauri shell source is in `apps/desktop`; the Node side of the shell contract and the staged `resources/` are verified by `pnpm accept:desktop`. Compiling the shell and the NSIS installer needs a Rust toolchain, which this machine does not have (see `docs/DESKTOP.md`) |

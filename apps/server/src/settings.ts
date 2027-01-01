@@ -1,8 +1,8 @@
-// App settings (%APPDATA%\VibeDeck\config.json) and API keys (Windows Credential Manager).
+// App settings (<data root>\config\config.json, default D:\AIClip Data) and API keys (Windows Credential Manager).
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { DEFAULT_AI_SETTINGS, type AiSettings } from '@vibedeck/ai';
+import { DEFAULT_AI_SETTINGS, type AiSettings } from '@aiclip/ai';
 import { env } from './env';
 import { writeFileAtomic } from './fsutil';
 
@@ -54,7 +54,7 @@ export function saveSettings(s: Settings): Settings {
 export const aiSettings = (s: Settings): AiSettings => s.ai as AiSettings;
 
 // ---- secrets ---------------------------------------------------------------
-const SERVICE = 'VibeDeck';
+const SERVICE = 'AIClip';
 type KeyringEntry = { setPassword(p: string): void; getPassword(): string | null; deletePassword(): boolean };
 let keyringCtor: (new (service: string, account: string) => KeyringEntry) | null | undefined;
 
@@ -77,7 +77,7 @@ export async function setSecret(providerId: string, value: string): Promise<'key
 }
 
 export async function getSecret(providerId: string): Promise<string | null> {
-  const envKey = process.env[`VIBEDECK_KEY_${providerId.toUpperCase().replace(/-/g, '_')}`];
+  const envKey = process.env[`AICLIP_KEY_${providerId.toUpperCase().replace(/-/g, '_')}`];
   if (envKey) return envKey;
   try {
     return (await entry(providerId))?.getPassword() ?? null;
