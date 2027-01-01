@@ -9,7 +9,7 @@ apps/desktop/
     Cargo.toml, build.rs, tauri.conf.json
     src/main.rs             spawns the service, waits for AICLIP_READY, single instance, clean shutdown
     icons/                  icon.ico / icon.png
-resources/                  staged by `pnpm stage` (never committed), copied into the installer
+resources/                  staged by `pnpm run stage` (never committed), copied into the installer
   runtime/node.exe          Node 24
   server/main.mjs           bundled service (workspace packages inlined) + production node_modules
   web/                      built UI
@@ -34,27 +34,39 @@ resources/                  staged by `pnpm stage` (never committed), copied int
 ## Build
 
 ```powershell
-pnpm stage                      # resources/ (≈ 835 MB), all on the repo drive
-cd apps/desktop/src-tauri
-cargo tauri build               # NSIS installer in target/release/bundle/nsis
+pnpm build:desktop                 # stages resources/, compiles the shell, builds the NSIS installer
+node scripts/build-desktop.mjs --no-bundle     # exe only (quick check)
 ```
 
-### Toolchain (not installed on the development machine)
+`scripts/build-desktop.mjs` always re-stages `resources/` first (`--skip-stage` to reuse it), so the desktop app carries exactly the same UI and service as the web build. Outputs: `D:\dev\target\aiclip\release\aiclip.exe` and `...\release\bundle\nsis\AIClip_<version>_x64-setup.exe`.
 
-Tauri needs Rust and, officially, the MSVC C++ Build Tools. The MSVC tools put several GB on C: even when installed elsewhere. This machine's C: drive is nearly full, so the shell has not been compiled here yet. Options:
+Note: pnpm 12 has a built-in `stage` command; the repo script is `pnpm run stage`.
 
-1. **Rust on D: only** (no system-drive use):
-   ```powershell
-   $env:RUSTUP_HOME = 'D:\dev\rustup'; $env:CARGO_HOME = 'D:\dev\cargo'
-   # rustup-init.exe from https://rustup.rs, then:
-   rustup-init.exe -y --default-host x86_64-pc-windows-gnu --profile minimal
-   cargo install tauri-cli --version "^2"
-   ```
-   The `windows-gnu` target ships its own linker, so no MSVC is needed. Keep `CARGO_TARGET_DIR` on D: too (`$env:CARGO_TARGET_DIR='D:\dev\target'`).
-2. **Build on another machine or in CI** (GitHub Actions `windows-latest` has Rust + MSVC): run `pnpm stage` there, then `cargo tauri build`.
+### Toolchain (everything on D:)
 
-### Still to verify once the shell compiles
+Installed 2027-01-01, nothing on the system drive:
 
-- Double-click opens an independent window; a second launch focuses the first (single instance).
-- Closing the window leaves no `node.exe` (the contract above is already verified from the Node side).
-- The NSIS installer on a clean Windows 10/11 VM: install, create a project, render a Remotion shot, export, offline launch. WebView2 is installed by the embedded bootstrapper when missing.
+| Part | Where | Notes |
+|---|---|---|
+| Rust stable, host `x86_64-pc-windows-gnu` (minimal profile) | `D:\dev\rustup`, `D:\dev\cargo` | `rustup-init.exe -y --no-modify-path --profile minimal --default-host x86_64-pc-windows-gnu` with `RUSTUP_HOME`/`CARGO_HOME` set to D:. PATH is not modified. |
+| MinGW-w64 (WinLibs GCC 16 + binutils, UCRT, zip) | `D:\dev\mingw64` | Rust's bundled `dlltool` needs `as`, which only a full MinGW provides (crates using `raw-dylib`, e.g. `windows-link`). SHA-256 checked. |
+| Cargo target dir | `D:\dev\target\aiclip` | first build ≈ 13 min on an i5-10210U |
+| Tauri tool cache (NSIS, WebView2 bootstrapper) | `D:\dev\tauri-cache` | `%LOCALAPPDATA%\tauri` is a junction to it, created by the build script |
+| Tauri CLI | `apps/desktop/node_modules` (npm `@tauri-apps/cli`) | no `cargo install` needed |
+
+The shell stores its logs and the WebView2 profile under the data root (`D:\AIClip Data\logs`, `D:\AIClip Data\webview`), using the same rule as the service (`AICLIP_DATA_DIR`, else `D:\AIClip Data` when a D: drive exists, else `%LOCALAPPDATA%\AIClip`).
+
+CI alternative: GitHub Actions `windows-latest` (Rust + MSVC) can run `pnpm run stage` and `cargo tauri build`.
+
+### Verified on the development machine (2027-01-01)
+
+- `aiclip.exe` starts the bundled service with no console window, waits for `AICLIP_READY`, and opens the UI. The service listens on `127.0.0.1` only and answers 401 without the token.
+- A second launch exits at once (exit 0); the first window stays, and there is still only one service.
+- Closing the window stops the service: no `node.exe` is left after 1.2 s, and the log shows `shutting down (parent exited)`.
+- The WebView2 profile is in `D:\AIClip Data\webview`, not under `%LOCALAPPDATA%`.
+- NSIS installer `AIClip_0.1.0_x64-setup.exe` (227 MB): silent install (`/S /D=<dir>`) took 205 s (839 MB on disk). The installed app opens the current UI; even `/` answers 401 without the launch token. `uninstall.exe /S` removes the files, the Start-menu shortcut and the HKCU uninstall entry.
+
+### Still open
+
+- The NSIS installer on a clean Windows 10/11 VM (verified so far only on the dev machine, which already has WebView2): install, create a project, render a Remotion shot, export, offline launch. WebView2 is installed by the embedded bootstrapper when missing.
+- The GNU linker warns `.rsrc merge failure: multiple non-default manifests` (two crates embed an app manifest). The app runs normally; with MSVC builds the warning does not occur.

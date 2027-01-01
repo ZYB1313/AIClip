@@ -106,5 +106,9 @@ const env = 'if(lt(t,8),0.25,if(lt(t,24),0.25+0.5*(t-8)/16,if(lt(t,48),1,max(0.0
 const drums = `if(lt(t,8),0,${kick}*0.9+if(gte(t,24)*lt(t,48),${hat},0))`;
 run(ffmpeg, ['-y', '-f', 'lavfi', '-i', `aevalsrc='(${pad}+${drums})*${env}':s=44100:d=64`, '-af', 'alimiter=limit=0.9', '-ac', '2', bgm]);
 
+// 5. material for picture-in-picture / split screen: a moving test-pattern clip and a "screenshot"
+run(ffmpeg, ['-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30:duration=8', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast', join(out, 'broll-test.mp4')]);
+run(ffmpeg, ['-y', '-f', 'lavfi', '-i', 'smptehdbars=size=1280x720', '-frames:v', '1', join(out, 'screenshot-test.png')]);
+
 rmSync(work, { recursive: true, force: true });
 console.log(JSON.stringify({ video, duration: total, fixture: join(out, 'fixtures', `${hash}.json`), bgm, segments: segments.length }, null, 2));

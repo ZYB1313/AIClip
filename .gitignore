@@ -59,3 +59,7 @@ Thumbs.db
 Desktop.ini
 .DS_Store
 .dev-port
+
+# Tauri build output
+apps/desktop/src-tauri/gen/schemas/
+apps/desktop/src-tauri/target/

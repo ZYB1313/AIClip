@@ -84,7 +84,7 @@ Date: 2026-12-31 · Result: **15/15 PASS** (~9 min, 1080p Remotion renders on an
 | Cost report per job type; Skill export (SKILL.md + effect manifests) | PASS |
 | Raw footage untouched (hash + read-only) | PASS |
 
-## Slices 5–6: Desktop Shell Contract and Staged Resources (`pnpm stage && pnpm accept:desktop`)
+## Slices 5–6: Desktop Shell Contract and Staged Resources (`pnpm run stage && pnpm accept:desktop`)
 
 Date: 2026-12-31 · Result: **7/7 PASS** (~220 s). Staged `resources/` = 835 MB.
 
@@ -113,3 +113,35 @@ Date: 2026-12-31 · Result: **7/7 PASS** (~3 min).
 | Locked rough cut, music and shot plan survive the move | PASS |
 | Review copy assembles in the moved project | PASS |
 | Shot regenerates; Remotion bundle rebuilt in `.aiclip/cache` | PASS |
+
+## Motion Toolkit (`pnpm accept:motion`)
+
+Date: 2027-01-01 · Result: **20/20 PASS** (~5 min). Each effect is really rendered by Remotion. The motion layer is rendered alone on a transparent background and measured: bounding box, movement between frames, colour content, transition progress. Nothing is judged by eye.
+
+| Check | Result |
+|---|---|
+| 15 templates seeded (7 new); every param labelled; presets present | PASS |
+| Bad option refused at save time with a readable message (400) | PASS |
+| 画中画: window top-right at the requested size (0.40 × 0.42) | PASS |
+| 画中画: window shows the B-roll (saturation 0.95), not the placeholder | PASS |
+| 画中画 reverse: screenshot full-frame, speaker in a corner | PASS |
+| Live-preview props use same-origin URLs, no launch token | PASS |
+| 画中画 preview renders with the video material (fetched over HTTP by the renderer) | PASS |
+| 艺术字: all 7 styles render, centred | PASS |
+| 关键帧图层: layer moves along its keyframes (x 0.10 → 0.46) | PASS |
+| 关键帧图层: image + shape placed where asked | PASS |
+| 通用关键帧: lower third rises into place (any template can move) | PASS |
+| 人名条: rests bottom-left inside the safe area | PASS |
+| 线条圈注: circle lands on the target point | PASS |
+| 线条圈注: stroke draws progressively (0.01 → 0.21 × 0.27) | PASS |
+| 转场（擦除）: layer revealed progressively | PASS |
+| 转场（闪白）: first frames flash (luma 185 → 18) | PASS |
+| 代码动画: pattern animates with no footage | PASS |
+| 分屏对比: both materials fill the frame | PASS |
+| New effects composite into the full review cut | PASS |
+
+The first run found two real bugs, both now fixed:
+- The path-draw stroke looked finished from the first frame. `non-scaling-stroke` breaks dash lengths; paths are now scaled to pixels.
+- The flash faded within two frames because of an eased curve; it now decays linearly.
+
+Unit tests: 25/25. They cover manifest validation, presets against their own schemas, enum, keyframe and layer checks, and the storyboard rules for lower thirds and picture-in-picture.

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { AudioPlanSchema, CaptionsFileSchema, FILES, INTENTS, ShotSchema, type Shot } from '@aiclip/core';
 import { readJsonIf, writeJsonVersioned } from '../fsutil';
 import { loadMusic } from '../workflows/music';
-import { savePlan } from '../workflows/motion';
+import { paramsZod, savePlan, shotProps } from '../workflows/motion';
 import { readTimeline } from '../workflows/roughcut';
 import { jobProject, type Services } from '../workflows/services';
 import { loadEffects, loadShotPlan } from '../workflows/storyboard';
@@ -86,6 +86,13 @@ export async function directorRoutes(app: FastifyInstance, s: Services) {
     if (shot.locked) throw conflict(`${shotId} 已锁定，先解锁`);
     const patch = ShotPatch.parse(req.body);
     const { effectId, custom, ...rest } = patch;
+    // Check params against the effect's manifest now, so a bad value is reported where it was typed.
+    const targetEffect = loadEffects(h.root).find((e) => e.id === (effectId === undefined ? shot.effectId : effectId));
+    if (rest.params && targetEffect) {
+      const r = paramsZod(targetEffect).safeParse(rest.params);
+      if (!r.success) throw Object.assign(new Error(`参数不符合「${targetEffect.name}」：${r.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('；')}`), { statusCode: 400 });
+      rest.params = r.data;
+    }
     Object.assign(shot, rest);
     if (custom) {
       shot.customComponent = `06-动效工程/remotion/src/shots/${shot.id}.tsx`;
@@ -99,6 +106,16 @@ export async function directorRoutes(app: FastifyInstance, s: Services) {
     }
     if (shot.status !== 'planned' && shot.status !== 'draft') shot.status = 'planned';
     return { shot: savePlan(h, plan).shots.find((x) => x.id === shotId) };
+  });
+
+  /** Props for the in-browser live preview (built-in templates): same as the renderer gets, with same-origin URLs. */
+  app.get('/api/projects/:id/shots/:shotId/props', async (req) => {
+    const { id, shotId } = req.params as { id: string; shotId: string };
+    const h = s.projects.get(id);
+    const shot = loadShotPlan(h)?.shots.find((x) => x.id === shotId);
+    const tl = readTimeline(h);
+    if (!shot || !tl) throw Object.assign(new Error('shot not found'), { statusCode: 404 });
+    return { props: shotProps(s, h, tl, shot, 'proxy', 1, true) };
   });
 
   app.post('/api/projects/:id/shots/generate', async (req) => {

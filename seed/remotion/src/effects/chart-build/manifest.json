@@ -17,30 +17,60 @@
     "compare",
     "belief"
   ],
+  "defaultDurationSec": 3.5,
   "paramsSchema": {
     "title": {
       "type": "string",
-      "description": "标题"
+      "label": "标题",
+      "description": "",
+      "default": ""
     },
     "labels": {
       "type": "string[]",
-      "description": "类别"
+      "label": "类别",
+      "description": ""
     },
     "values": {
       "type": "number[]",
-      "description": "数值"
+      "label": "数值",
+      "description": ""
     },
     "unit": {
       "type": "string",
-      "description": "单位"
+      "label": "单位",
+      "description": "",
+      "default": ""
     },
     "highlightIndex": {
       "type": "number",
-      "description": "强调第几根（从 0 开始）"
+      "label": "强调第几根（从 0 起）",
+      "description": "",
+      "min": 0,
+      "max": 20,
+      "step": 1
     }
   },
-  "defaultDurationSec": 3.5,
   "prompt": "柱子逐根生长，数值同步滚动，结论那根用强调色。",
+  "presets": [
+    {
+      "name": "三组对比",
+      "params": {
+        "title": "耗时对比",
+        "labels": [
+          "手工",
+          "半自动",
+          "AIClip"
+        ],
+        "values": [
+          60,
+          35,
+          20
+        ],
+        "unit": "分钟",
+        "highlightIndex": 2
+      }
+    }
+  ],
   "engine": "remotion",
   "source": "internal",
   "license": "internal",

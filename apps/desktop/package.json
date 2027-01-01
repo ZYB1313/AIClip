@@ -1,0 +1,13 @@
+{
+  "name": "@aiclip/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "tauri": "tauri",
+    "build": "node ../../scripts/build-desktop.mjs",
+    "compile": "node ../../scripts/build-desktop.mjs --no-bundle"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  }
+}

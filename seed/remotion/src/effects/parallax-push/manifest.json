@@ -17,29 +17,55 @@
     "space",
     "emotion"
   ],
+  "defaultDurationSec": 3.5,
   "paramsSchema": {
     "title": {
       "type": "string",
-      "description": "主标题"
+      "label": "主标题",
+      "description": "",
+      "default": "第一章"
     },
     "subtitle": {
       "type": "string",
-      "description": "副标题"
+      "label": "副标题",
+      "description": "",
+      "default": ""
     },
     "depth": {
       "type": "number",
+      "label": "纵深",
       "default": 3,
+      "description": "",
       "min": 1,
       "max": 5,
-      "description": "层次深度"
+      "step": 1
     },
     "image": {
       "type": "asset",
-      "description": "背景图（可选，默认用口播画面压暗）"
+      "label": "背景图（不选则用人物画面压暗）",
+      "description": "",
+      "accept": [
+        "image"
+      ]
     }
   },
-  "defaultDurationSec": 3.5,
-  "prompt": "前景、中景、背景分层，镜头缓慢推进：背景移动最少，标题层移动最多，形成纵深。缓入缓出，结尾硬切。",
+  "prompt": "前景、中景、背景分层，镜头缓慢推进：背景移动最少，标题层移动最多，形成纵深。",
+  "presets": [
+    {
+      "name": "章节开场",
+      "params": {
+        "title": "第一章",
+        "subtitle": "从一个问题开始",
+        "depth": 3
+      }
+    },
+    {
+      "name": "强纵深",
+      "params": {
+        "depth": 5
+      }
+    }
+  ],
   "engine": "remotion",
   "source": "internal",
   "license": "internal",

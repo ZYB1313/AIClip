@@ -10,28 +10,45 @@
   ],
   "useCases": [
     "顿悟时刻",
-    "情绪转折",
-    "强调一句话"
+    "情绪转折"
   ],
   "intents": [
     "emotion",
     "surprise"
   ],
+  "defaultDurationSec": 2.5,
   "paramsSchema": {
     "caption": {
       "type": "string",
-      "description": "画面字幕（可选）"
+      "label": "画面字幕",
+      "description": "",
+      "default": ""
     },
     "strength": {
       "type": "number",
+      "label": "强度",
       "default": 1,
+      "description": "",
       "min": 0.5,
       "max": 2,
-      "description": "强度"
+      "step": 0.1
     }
   },
-  "defaultDurationSec": 2.5,
-  "prompt": "背景持续放大，同时暗角收紧包住主体，制造眩晕感。只在情绪转折点用一次。",
+  "prompt": "背景持续放大、暗角收紧，制造眩晕感。只在情绪转折点用一次。",
+  "presets": [
+    {
+      "name": "轻微",
+      "params": {
+        "strength": 0.7
+      }
+    },
+    {
+      "name": "强烈",
+      "params": {
+        "strength": 1.6
+      }
+    }
+  ],
   "engine": "remotion",
   "source": "internal",
   "license": "internal",

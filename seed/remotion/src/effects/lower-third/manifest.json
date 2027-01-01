@@ -1,0 +1,102 @@
+{
+  "id": "lower-third",
+  "name": "人名条",
+  "englishName": "Lower Third",
+  "category": "图形与文字",
+  "entry": "LowerThird.tsx",
+  "exportName": "LowerThird",
+  "layouts": [
+    "overlay"
+  ],
+  "useCases": [
+    "介绍说话人",
+    "标注章节",
+    "地点时间"
+  ],
+  "intents": [
+    "roles",
+    "space"
+  ],
+  "defaultDurationSec": 3,
+  "paramsSchema": {
+    "name": {
+      "type": "string",
+      "label": "主文字",
+      "description": "",
+      "default": "姓名"
+    },
+    "title": {
+      "type": "string",
+      "label": "副文字",
+      "description": "",
+      "default": "身份 / 职位"
+    },
+    "style": {
+      "type": "enum",
+      "label": "样式",
+      "default": "bar",
+      "description": "",
+      "options": [
+        {
+          "value": "bar",
+          "label": "深色条"
+        },
+        {
+          "value": "line",
+          "label": "细线"
+        },
+        {
+          "value": "tag",
+          "label": "标签"
+        }
+      ]
+    },
+    "side": {
+      "type": "enum",
+      "label": "位置",
+      "default": "left",
+      "description": "",
+      "options": [
+        {
+          "value": "left",
+          "label": "左下"
+        },
+        {
+          "value": "right",
+          "label": "右下"
+        }
+      ]
+    },
+    "accent": {
+      "type": "color",
+      "label": "强调色",
+      "description": ""
+    }
+  },
+  "prompt": "下三分之一的人名条，说明谁在说话或这一段讲什么。",
+  "presets": [
+    {
+      "name": "深色条",
+      "params": {
+        "style": "bar"
+      }
+    },
+    {
+      "name": "细线",
+      "params": {
+        "style": "line"
+      }
+    },
+    {
+      "name": "标签",
+      "params": {
+        "style": "tag",
+        "side": "right"
+      }
+    }
+  ],
+  "engine": "remotion",
+  "source": "internal",
+  "license": "internal",
+  "status": "library"
+}

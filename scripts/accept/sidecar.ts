@@ -10,7 +10,7 @@ import { join, resolve } from 'node:path';
 import { check, sampleVideo, summary } from './lib';
 
 const res = resolve('resources');
-if (!existsSync(join(res, 'server', 'main.mjs'))) throw new Error('resources/ not staged: run pnpm stage');
+if (!existsSync(join(res, 'server', 'main.mjs'))) throw new Error('resources/ not staged: run pnpm run stage');
 const t0 = Date.now();
 const base = mkdtempSync(join('D:\\AIClip Data', 'temp', 'sidecar-'));
 const token = randomBytes(24).toString('hex');

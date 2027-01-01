@@ -7,6 +7,8 @@ import { execFileSync } from 'node:child_process';
 export const samples = resolve(process.env.AICLIP_SAMPLES ?? 'D:\\AIClip Samples');
 export const sampleVideo = join(samples, 'talking-head-test.mp4');
 export const sampleBgm = join(samples, 'bgm-test-120bpm.wav');
+export const sampleBroll = join(samples, 'broll-test.mp4');
+export const sampleShot = join(samples, 'screenshot-test.png');
 
 export async function boot(name: string) {
   if (!existsSync(sampleVideo)) throw new Error(`missing ${sampleVideo}; run node scripts/make-samples.mjs`);

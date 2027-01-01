@@ -1,0 +1,100 @@
+{
+  "id": "split-screen",
+  "name": "分屏对比",
+  "englishName": "Split Screen",
+  "category": "画面与素材",
+  "entry": "SplitScreen.tsx",
+  "exportName": "SplitScreen",
+  "layouts": [
+    "fullframe"
+  ],
+  "useCases": [
+    "前后对比",
+    "两种做法",
+    "人物+演示"
+  ],
+  "intents": [
+    "compare",
+    "roles"
+  ],
+  "defaultDurationSec": 4,
+  "paramsSchema": {
+    "left": {
+      "type": "asset",
+      "label": "左/上（不选=人物画面）",
+      "description": "",
+      "accept": [
+        "video",
+        "image"
+      ]
+    },
+    "right": {
+      "type": "asset",
+      "label": "右/下（不选=人物画面）",
+      "description": "",
+      "accept": [
+        "video",
+        "image"
+      ]
+    },
+    "leftLabel": {
+      "type": "string",
+      "label": "左标签",
+      "description": "",
+      "default": "之前"
+    },
+    "rightLabel": {
+      "type": "string",
+      "label": "右标签",
+      "description": "",
+      "default": "之后"
+    },
+    "direction": {
+      "type": "enum",
+      "label": "方向",
+      "default": "vertical",
+      "description": "",
+      "options": [
+        {
+          "value": "vertical",
+          "label": "左右"
+        },
+        {
+          "value": "horizontal",
+          "label": "上下"
+        }
+      ]
+    },
+    "ratio": {
+      "type": "number",
+      "label": "分割位置",
+      "default": 0.5,
+      "description": "",
+      "min": 0.25,
+      "max": 0.75,
+      "step": 0.01
+    }
+  },
+  "prompt": "两个画面并排，分割线滑到位，各自带标签。",
+  "presets": [
+    {
+      "name": "之前 / 之后",
+      "params": {
+        "leftLabel": "之前",
+        "rightLabel": "之后"
+      }
+    },
+    {
+      "name": "人物 + 演示",
+      "params": {
+        "leftLabel": "",
+        "rightLabel": "演示",
+        "ratio": 0.4
+      }
+    }
+  ],
+  "engine": "remotion",
+  "source": "internal",
+  "license": "internal",
+  "status": "library"
+}

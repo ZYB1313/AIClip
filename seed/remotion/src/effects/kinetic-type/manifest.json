@@ -11,36 +11,69 @@
   ],
   "useCases": [
     "金句",
-    "观点强调",
-    "标题"
+    "观点强调"
   ],
   "intents": [
     "emotion",
     "belief",
     "surprise"
   ],
+  "defaultDurationSec": 2.5,
   "paramsSchema": {
     "text": {
-      "type": "string",
-      "description": "文字"
+      "type": "text",
+      "label": "文字",
+      "description": "",
+      "default": "一句话说清楚"
     },
     "highlight": {
       "type": "string[]",
-      "description": "强调的词"
+      "label": "强调的词",
+      "description": ""
     },
     "position": {
-      "type": "string",
+      "type": "enum",
+      "label": "位置",
       "default": "center",
-      "description": "center 或 lower"
+      "description": "",
+      "options": [
+        {
+          "value": "center",
+          "label": "居中"
+        },
+        {
+          "value": "lower",
+          "label": "下方"
+        }
+      ]
     },
     "size": {
       "type": "number",
+      "label": "字号",
       "default": 88,
-      "description": "字号（以 1080 短边为基准）"
+      "description": "",
+      "min": 40,
+      "max": 200,
+      "step": 2
     }
   },
-  "defaultDurationSec": 2.5,
-  "prompt": "逐字弹出，每个字有轻微上移和弹性，重点词用强调色，最后一条短横线收尾。",
+  "prompt": "逐字弹出，重点词用强调色，短横线收尾。",
+  "presets": [
+    {
+      "name": "居中金句",
+      "params": {
+        "position": "center",
+        "size": 96
+      }
+    },
+    {
+      "name": "下方强调",
+      "params": {
+        "position": "lower",
+        "size": 72
+      }
+    }
+  ],
   "engine": "remotion",
   "source": "internal",
   "license": "internal",

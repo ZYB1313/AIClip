@@ -9,7 +9,7 @@
 
 - Spec: [`docs/plan/aiclip-plan-en.md`](docs/plan/aiclip-plan-en.md). Read the relevant sections before working on a slice.
 - Pre-work review, open decisions and slice breakdown: [`docs/PREFLIGHT.md`](docs/PREFLIGHT.md). Its Decisions log overrides the plan where they differ.
-- Current stage: **slices 1–7 built and accepted** (see `docs/ACCEPTANCE.md`). Open: compiling the Tauri shell + NSIS installer (needs a Rust toolchain, `docs/DESKTOP.md`) and real AI providers (dev uses labelled mocks).
+- Current stage: **slices 1–7 built and accepted** (see `docs/ACCEPTANCE.md`). Desktop shell compiles with a D:-only toolchain (`pnpm build:desktop`, `docs/DESKTOP.md`); open: clean-VM installer test and real AI providers (dev uses labelled mocks).
 
 ## Hard Constraints (from plan §9.3)
 

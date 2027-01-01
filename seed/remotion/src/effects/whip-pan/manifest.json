@@ -9,22 +9,33 @@
     "fullframe"
   ],
   "useCases": [
-    "章节切换",
-    "观点转折"
+    "章节切换"
   ],
   "intents": [
     "surprise",
     "space"
   ],
+  "defaultDurationSec": 0.5,
   "paramsSchema": {
     "direction": {
-      "type": "string",
+      "type": "enum",
+      "label": "方向",
       "default": "left",
-      "description": "left 或 right"
+      "description": "",
+      "options": [
+        {
+          "value": "left",
+          "label": "向左"
+        },
+        {
+          "value": "right",
+          "label": "向右"
+        }
+      ]
     }
   },
-  "defaultDurationSec": 0.5,
-  "prompt": "快速横甩带运动模糊，中点一帧闪白，配 whoosh 音效。只在章节切换用。",
+  "prompt": "快速横甩带运动模糊，中点闪白。",
+  "presets": [],
   "engine": "remotion",
   "source": "internal",
   "license": "internal",

@@ -19,18 +19,34 @@
     "causality",
     "space"
   ],
+  "defaultDurationSec": 3.5,
   "paramsSchema": {
     "title": {
       "type": "string",
-      "description": "标题"
+      "label": "标题",
+      "description": "",
+      "default": ""
     },
     "items": {
       "type": "string[]",
-      "description": "2–4 张卡片的文字"
+      "label": "卡片（每行一张，2–4 张）",
+      "description": ""
     }
   },
-  "defaultDurationSec": 3.5,
-  "prompt": "2–4 张卡片错峰浮入并轻微漂浮，第一张用强调色顶边。",
+  "prompt": "2–4 张卡片错峰浮入并轻微漂浮。",
+  "presets": [
+    {
+      "name": "三步法",
+      "params": {
+        "title": "三步",
+        "items": [
+          "导入素材",
+          "确认粗剪",
+          "审片出片"
+        ]
+      }
+    }
+  ],
   "engine": "remotion",
   "source": "internal",
   "license": "internal",

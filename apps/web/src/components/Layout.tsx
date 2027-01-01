@@ -96,7 +96,7 @@ export function Layout() {
             </ol>
             <div className="flex-1" />
             {mockJobs && (
-              <span className="text-[11px] text-warn border border-warn/40 px-1.5 h-5 inline-flex items-center rounded-sm" title="开发用模拟服务：结果来自规则，不是模型">
+              <span className="text-[11px] text-warn border border-warn/40 px-1.5 h-5 inline-flex items-center rounded-sm whitespace-nowrap shrink-0" title="开发用模拟服务：结果来自规则，不是模型">
                 {zh.top.mock}
               </span>
             )}

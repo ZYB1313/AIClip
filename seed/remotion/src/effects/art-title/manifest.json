@@ -1,0 +1,212 @@
+{
+  "id": "art-title",
+  "name": "艺术字",
+  "englishName": "Art Title",
+  "category": "图形与文字",
+  "entry": "ArtTitle.tsx",
+  "exportName": "ArtTitle",
+  "layouts": [
+    "overlay",
+    "fullframe"
+  ],
+  "useCases": [
+    "片头标题",
+    "金句",
+    "章节名",
+    "包袱"
+  ],
+  "intents": [
+    "emotion",
+    "surprise",
+    "belief"
+  ],
+  "defaultDurationSec": 3,
+  "paramsSchema": {
+    "text": {
+      "type": "string",
+      "label": "文字",
+      "description": "",
+      "default": "标题文字"
+    },
+    "subtitle": {
+      "type": "string",
+      "label": "副标题",
+      "description": "",
+      "default": ""
+    },
+    "style": {
+      "type": "enum",
+      "label": "字效",
+      "default": "stroke",
+      "description": "",
+      "options": [
+        {
+          "value": "stroke",
+          "label": "描边"
+        },
+        {
+          "value": "shadow-3d",
+          "label": "立体叠影"
+        },
+        {
+          "value": "duo",
+          "label": "双色交替"
+        },
+        {
+          "value": "handwrite",
+          "label": "手写描绘"
+        },
+        {
+          "value": "stamp",
+          "label": "印章"
+        },
+        {
+          "value": "block",
+          "label": "色块衬底"
+        },
+        {
+          "value": "gradient",
+          "label": "渐变"
+        }
+      ]
+    },
+    "font": {
+      "type": "enum",
+      "label": "字体",
+      "default": "serif",
+      "description": "",
+      "options": [
+        {
+          "value": "serif",
+          "label": "致宋/宋体"
+        },
+        {
+          "value": "sans",
+          "label": "黑体"
+        },
+        {
+          "value": "kai",
+          "label": "楷体"
+        },
+        {
+          "value": "display",
+          "label": "粗黑"
+        }
+      ]
+    },
+    "animation": {
+      "type": "enum",
+      "label": "入场",
+      "default": "rise",
+      "description": "",
+      "options": [
+        {
+          "value": "rise",
+          "label": "逐字上浮"
+        },
+        {
+          "value": "pop",
+          "label": "弹出"
+        },
+        {
+          "value": "type",
+          "label": "打字机"
+        },
+        {
+          "value": "blur",
+          "label": "模糊聚焦"
+        },
+        {
+          "value": "draw",
+          "label": "描边绘制"
+        }
+      ]
+    },
+    "color": {
+      "type": "color",
+      "label": "文字颜色",
+      "description": ""
+    },
+    "accent": {
+      "type": "color",
+      "label": "强调色",
+      "description": ""
+    },
+    "size": {
+      "type": "number",
+      "label": "字号",
+      "default": 120,
+      "description": "",
+      "min": 40,
+      "max": 260,
+      "step": 2
+    },
+    "position": {
+      "type": "enum",
+      "label": "位置",
+      "default": "center",
+      "description": "",
+      "options": [
+        {
+          "value": "center",
+          "label": "居中"
+        },
+        {
+          "value": "upper",
+          "label": "上方"
+        },
+        {
+          "value": "lower",
+          "label": "下方"
+        }
+      ]
+    }
+  },
+  "prompt": "一行展示型文字，选一种字效和入场方式。字效克制，同一条视频里最好只用一两种。",
+  "presets": [
+    {
+      "name": "描边弹出",
+      "params": {
+        "style": "stroke",
+        "animation": "pop"
+      }
+    },
+    {
+      "name": "手写描绘",
+      "params": {
+        "style": "handwrite",
+        "font": "kai"
+      }
+    },
+    {
+      "name": "立体叠影",
+      "params": {
+        "style": "shadow-3d",
+        "font": "display",
+        "animation": "rise"
+      }
+    },
+    {
+      "name": "印章",
+      "params": {
+        "style": "stamp",
+        "font": "kai",
+        "animation": "pop",
+        "size": 96
+      }
+    },
+    {
+      "name": "综艺双色",
+      "params": {
+        "style": "duo",
+        "font": "display",
+        "animation": "pop",
+        "size": 140
+      }
+    }
+  ],
+  "engine": "remotion",
+  "source": "internal",
+  "license": "internal",
+  "status": "library"
+}

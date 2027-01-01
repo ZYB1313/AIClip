@@ -1,5 +1,27 @@
 {
   "extends": "./tsconfig.base.json",
-  "compilerOptions": { "noEmit": true },
-  "include": ["apps/server/src", "apps/web/src", "packages/*/src", "packages/*/test", "apps/*/test"]
+  "compilerOptions": {
+    "noEmit": true,
+    "paths": {
+      "remotion": [
+        "./apps/web/node_modules/remotion"
+      ],
+      "react": [
+        "./apps/web/node_modules/@types/react"
+      ],
+      "react/jsx-runtime": [
+        "./apps/web/node_modules/@types/react/jsx-runtime"
+      ],
+      "@seed/*": [
+        "./seed/remotion/src/*"
+      ]
+    }
+  },
+  "include": [
+    "apps/server/src",
+    "apps/web/src",
+    "packages/*/src",
+    "packages/*/test",
+    "apps/*/test"
+  ]
 }

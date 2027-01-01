@@ -32,9 +32,21 @@ fn new_token() -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-fn log_dir() -> PathBuf {
+/// Same rule as the service (apps/server/src/env.ts): AICLIP_DATA_DIR, else D:\AIClip Data when a D: drive
+/// exists, else %LOCALAPPDATA%\AIClip. Keeps logs and the WebView2 profile off the system drive.
+fn data_root() -> PathBuf {
+    if let Ok(d) = std::env::var("AICLIP_DATA_DIR") {
+        return PathBuf::from(d);
+    }
+    if PathBuf::from("D:\\").exists() {
+        return PathBuf::from("D:\\AIClip Data");
+    }
     let base = std::env::var("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|_| std::env::temp_dir());
-    let d = base.join("AIClip").join("logs");
+    base.join("AIClip")
+}
+
+fn log_dir() -> PathBuf {
+    let d = data_root().join("logs");
     let _ = fs::create_dir_all(&d);
     d
 }
@@ -54,6 +66,7 @@ fn spawn_service(res: &PathBuf, token: &str) -> std::io::Result<Child> {
         .env("AICLIP_TOKEN", token)
         .env("AICLIP_RESOURCES_DIR", res)
         .env("AICLIP_WEB_DIR", res.join("web"))
+        .env("AICLIP_DATA_DIR", data_root())
         .env("AICLIP_LOG_DIR", log_dir())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -82,6 +95,7 @@ fn main() {
                 .title("AIClip")
                 .inner_size(1440.0, 900.0)
                 .min_inner_size(1100.0, 700.0)
+                .data_directory(data_root().join("webview"))
                 .build()?;
             let token = new_token();
             let res = resources(&handle);

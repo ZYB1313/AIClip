@@ -1,0 +1,163 @@
+{
+  "id": "picture-in-picture",
+  "name": "画中画",
+  "englishName": "Picture in Picture",
+  "category": "画面与素材",
+  "entry": "PictureInPicture.tsx",
+  "exportName": "PictureInPicture",
+  "layouts": [
+    "overlay"
+  ],
+  "useCases": [
+    "演示界面",
+    "展示产品",
+    "边讲边看素材"
+  ],
+  "intents": [
+    "space",
+    "belief",
+    "causality"
+  ],
+  "defaultDurationSec": 4,
+  "paramsSchema": {
+    "media": {
+      "type": "asset",
+      "label": "素材（视频/图片/截图）",
+      "description": "",
+      "accept": [
+        "video",
+        "image"
+      ]
+    },
+    "mode": {
+      "type": "enum",
+      "label": "方式",
+      "default": "inset",
+      "description": "",
+      "options": [
+        {
+          "value": "inset",
+          "label": "素材小窗叠在人物上"
+        },
+        {
+          "value": "speaker-corner",
+          "label": "素材全屏，人物进小窗"
+        }
+      ]
+    },
+    "corner": {
+      "type": "enum",
+      "label": "位置",
+      "default": "tr",
+      "description": "",
+      "options": [
+        {
+          "value": "tr",
+          "label": "右上"
+        },
+        {
+          "value": "tl",
+          "label": "左上"
+        },
+        {
+          "value": "br",
+          "label": "右下"
+        },
+        {
+          "value": "bl",
+          "label": "左下"
+        }
+      ]
+    },
+    "size": {
+      "type": "number",
+      "label": "窗口宽度（占画面比例）",
+      "default": 0.38,
+      "description": "",
+      "min": 0.15,
+      "max": 0.7,
+      "step": 0.01
+    },
+    "radius": {
+      "type": "number",
+      "label": "圆角",
+      "default": 14,
+      "description": "",
+      "min": 0,
+      "max": 60,
+      "step": 1
+    },
+    "frame": {
+      "type": "boolean",
+      "label": "白色描边",
+      "default": true,
+      "description": ""
+    },
+    "label": {
+      "type": "string",
+      "label": "窗口下方说明",
+      "description": "",
+      "default": ""
+    },
+    "enter": {
+      "type": "enum",
+      "label": "出现方式",
+      "default": "pop",
+      "description": "",
+      "options": [
+        {
+          "value": "pop",
+          "label": "弹出"
+        },
+        {
+          "value": "slide",
+          "label": "滑入"
+        },
+        {
+          "value": "fade",
+          "label": "淡入"
+        }
+      ]
+    },
+    "mediaStart": {
+      "type": "number",
+      "label": "素材从第几秒开始",
+      "default": 0,
+      "description": "",
+      "min": 0,
+      "step": 0.1
+    }
+  },
+  "prompt": "素材放进一个带描边的小窗，弹出或滑入；也可以反过来让素材全屏、人物缩进角落。小窗不挡脸，放在人物另一侧。",
+  "presets": [
+    {
+      "name": "右上小窗",
+      "params": {
+        "mode": "inset",
+        "corner": "tr",
+        "size": 0.38
+      }
+    },
+    {
+      "name": "演示全屏+人物角落",
+      "params": {
+        "mode": "speaker-corner",
+        "corner": "br",
+        "size": 0.28
+      }
+    },
+    {
+      "name": "左下大窗",
+      "params": {
+        "mode": "inset",
+        "corner": "bl",
+        "size": 0.5,
+        "enter": "slide"
+      }
+    }
+  ],
+  "engine": "remotion",
+  "source": "internal",
+  "license": "internal",
+  "status": "library"
+}
