@@ -16,7 +16,9 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fetch:binaries": "node scripts/fetch-binaries.mjs",
     "accept:slice1": "tsx scripts/accept/slice1.ts",
-    "accept:slice2": "tsx scripts/accept/slice2.ts"
+    "accept:slice2": "tsx scripts/accept/slice2.ts",
+    "accept:slice3": "tsx scripts/accept/slice3.ts",
+    "accept:slice4": "tsx scripts/accept/slice4.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

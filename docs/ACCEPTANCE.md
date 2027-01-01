@@ -46,3 +46,40 @@ Known issues:
 - Beat tracking is plain TS (spectral flux + DP). Fine on clear 4/4 material; expect ±1 bar section boundaries on real music. Essentia.js stays an option (PREFLIGHT R7).
 - First bundle of a project's Remotion sources takes ~25 s; later renders reuse the cached bundle (keyed by source hash).
 - Rendering runs in Chrome Headless Shell downloaded by `@remotion/renderer` into `packages/renderer/node_modules/.remotion` (dev). Packaging (slice 6) must copy it to `resources/chrome-headless-shell`.
+
+## Slice 3: Review, Targeted Fix, Vision QA (`pnpm accept:slice3`)
+
+Date: 2026-12-31 · Providers: mock (labelled) · Result: **15/15 PASS** (~330 s).
+
+| Check | Result |
+|---|---|
+| Review copy v1: 720p, audio, duration = locked timeline; carries motion shots, BGM, subtitles | PASS (24.40 s) |
+| Point / region / global comments map to shots by time (global stays unassigned) | PASS |
+| `review_fix` re-renders only the commented shots; untouched shots keep revision 1 | PASS |
+| "挡住脸了，往右一点" moves the layer right; "文字改成「…」" changes the text param | PASS |
+| A/B previews exist; comments wait for accept/reject; reject restores params and the previous preview | PASS |
+| Locked shot is never touched by fixes | PASS |
+| Version history keeps v1 and v2 | PASS |
+| QA measures loudness, peak, black/frozen frames and the motion layer's real bounding box (transparent layer render) | PASS |
+| QA vision step uses contact sheets (images only); mock VLM clearly labelled, makes no claims | PASS |
+| QA catches a layer pushed outside the safe area (85%,37% 15×26%) and turns it into a comment | PASS |
+| Markdown export groups comments by shot | PASS |
+
+Known issues: the mock "review fix" reads common Chinese notes with rules (move/scale/rename/swap/remove); anything else is reported as "needs a real model or a manual edit" rather than guessed.
+
+## Slice 4: Final Assembly and Asset Accumulation (`pnpm accept:slice4`)
+
+Date: 2026-12-31 · Result: **15/15 PASS** (~9 min, 1080p Remotion renders on an i5-10210U).
+
+| Check | Result |
+|---|---|
+| Final MP4 1920×1080 @30, duration = locked timeline; AAC 48 kHz stereo | PASS |
+| Loudness normalised (−16.8 LUFS, peak −1.5 dBTP) | PASS |
+| Motion shots rendered at full resolution (muted; dialogue comes from the EDL) and laid in | PASS |
+| SRT sidecar + burn-in, cover frame with title | PASS |
+| BGM mixed per audio plan (fades, ducking via sidechaincompress, planned silences) | PASS |
+| Final approval locks every shot; edits are rejected | PASS |
+| Custom shot → library candidate → approved → seeded into a new project | PASS |
+| Retro proposes AGENTS.md rules from comments as a diff; accepted rule written, old version archived | PASS |
+| Cost report per job type; Skill export (SKILL.md + effect manifests) | PASS |
+| Raw footage untouched (hash + read-only) | PASS |

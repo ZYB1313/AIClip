@@ -101,6 +101,8 @@ export interface RenderShotInput {
   props: Record<string, unknown> & { width: number; height: number; fps: number; durationInFrames: number };
   outMp4?: string;
   stills?: { frame: number; out: string }[];
+  /** png keeps transparency (QA layer renders) */
+  stillFormat?: 'jpeg' | 'png';
   scale?: number;
   muted?: boolean;
   crf?: number;
@@ -117,7 +119,7 @@ export async function renderShot(i: RenderShotInput): Promise<void> {
   i.signal?.addEventListener('abort', () => cancel.cancel());
   for (const s of i.stills ?? []) {
     mkdirSync(dirname(s.out), { recursive: true });
-    await renderStill({ composition, serveUrl: i.serveUrl, output: s.out, frame: Math.min(composition.durationInFrames - 1, Math.max(0, s.frame)), inputProps: i.props, imageFormat: 'jpeg', jpegQuality: 85, scale: i.scale ?? 1, browserExecutable: browser, logLevel: 'error' });
+    await renderStill({ composition, serveUrl: i.serveUrl, output: s.out, frame: Math.min(composition.durationInFrames - 1, Math.max(0, s.frame)), inputProps: i.props, imageFormat: i.stillFormat ?? 'jpeg', ...(i.stillFormat === 'png' ? {} : { jpegQuality: 85 }), scale: i.scale ?? 1, browserExecutable: browser, logLevel: 'error' });
   }
   if (i.outMp4) {
     mkdirSync(dirname(i.outMp4), { recursive: true });

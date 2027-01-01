@@ -1,5 +1,5 @@
 // MediaService: every FFmpeg/ffprobe operation the workflows use.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { Probe } from '@vibedeck/core';
 import { ffmpeg, ffmpegPath, ffprobeJson, run } from './bin';
@@ -195,4 +195,79 @@ async function renderBatch(clips: ExportClip[], out: string, o: ExportOptions, p
     durationSec: progressTotal,
     onProgress: (p) => o.onProgress?.(Math.min(1, progressBase / progressTotal + p)),
   });
+}
+
+/** Integrated loudness (LUFS) and true peak (dBTP) via ebur128. */
+export async function loudness(file: string): Promise<{ integrated: number; truePeak: number; lra: number }> {
+  const r = await run(ffmpegPath(), ['-hide_banner', '-nostdin', '-i', file, '-vn', '-af', 'ebur128=peak=true', '-f', 'null', '-']);
+  const tail = r.stderr.slice(r.stderr.lastIndexOf('Summary:'));
+  const num = (re: RegExp) => Number(tail.match(re)?.[1] ?? NaN);
+  return { integrated: num(/I:\s+(-?[\d.]+) LUFS/), truePeak: num(/Peak:\s+(-?[\d.]+|-inf) dBFS/), lra: num(/LRA:\s+(-?[\d.]+) LU/) };
+}
+
+/** Ranges (seconds) of black video. */
+export async function detectBlack(file: string, minSec = 0.3): Promise<{ start: number; end: number }[]> {
+  const r = await run(ffmpegPath(), ['-hide_banner', '-nostdin', '-i', file, '-an', '-vf', `blackdetect=d=${minSec}:pix_th=0.10`, '-f', 'null', '-']);
+  return [...r.stderr.matchAll(/black_start:([\d.]+) black_end:([\d.]+)/g)].map((m) => ({ start: +m[1], end: +m[2] }));
+}
+
+/** Ranges (seconds) where the picture does not change. */
+export async function detectFreeze(file: string, minSec = 1.5): Promise<{ start: number; end: number }[]> {
+  const r = await run(ffmpegPath(), ['-hide_banner', '-nostdin', '-i', file, '-an', '-vf', `freezedetect=n=-55dB:d=${minSec}`, '-f', 'null', '-']);
+  const starts = [...r.stderr.matchAll(/freeze_start: ([\d.]+)/g)].map((m) => +m[1]);
+  const ends = [...r.stderr.matchAll(/freeze_end: ([\d.]+)/g)].map((m) => +m[1]);
+  return starts.map((s, i) => ({ start: s, end: ends[i] ?? Infinity }));
+}
+
+/** Decode an image to RGBA pixels (ffmpeg) — used for layout measurements on rendered layers. */
+export async function readRgba(file: string): Promise<{ width: number; height: number; data: Buffer }> {
+  const p = await ffprobeJson(file);
+  const v = p.streams.find((x: { codec_type: string }) => x.codec_type === 'video');
+  const r = await run(ffmpegPath(), ['-hide_banner', '-nostdin', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-']);
+  return { width: v.width, height: v.height, data: r.stdout };
+}
+
+/** Bounding box of pixels with alpha above a threshold, or null when fully transparent. */
+export function alphaBox(img: { width: number; height: number; data: Buffer }, threshold = 24): { x: number; y: number; w: number; h: number } | null {
+  let x0 = img.width;
+  let y0 = img.height;
+  let x1 = -1;
+  let y1 = -1;
+  for (let y = 0; y < img.height; y++) {
+    for (let x = 0; x < img.width; x++) {
+      if (img.data[(y * img.width + x) * 4 + 3] > threshold) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+    }
+  }
+  return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+
+/** Tile same-aspect images into one contact sheet (cols per row) with ASCII labels and an optional safe-area box. */
+export async function contactSheet(images: string[], out: string, o: { cols: number; tileW: number; labels?: string[]; safe?: { x: number; y: number } }): Promise<void> {
+  mkdirSync(dirname(out), { recursive: true });
+  const first = (await ffprobeJson(images[0])).streams[0];
+  const tileH = Math.round((o.tileW * first.height) / first.width / 2) * 2;
+  const font = ['C:/Windows/Fonts/arial.ttf', 'C:/Windows/Fonts/segoeui.ttf'].find((f) => existsSync(f));
+  const parts = images.map((_, i) => {
+    let f = `[${i}:v]scale=${o.tileW}:${tileH}`;
+    if (o.safe) f += `,drawbox=x=${Math.round(o.tileW * o.safe.x)}:y=${Math.round(tileH * o.safe.y)}:w=${Math.round(o.tileW * (1 - 2 * o.safe.x))}:h=${Math.round(tileH * (1 - 2 * o.safe.y))}:color=yellow@0.7:t=2`;
+    const label = o.labels?.[i]?.replace(/[^\w .\-]/g, ' ');
+    if (label && font) f += `,drawtext=fontfile='${font.replace(':', '\\:')}':text='${label}':x=8:y=8:fontsize=${Math.round(tileH / 14)}:fontcolor=white:box=1:boxcolor=black@0.65:boxborderw=4`;
+    return `${f}[t${i}]`;
+  });
+  const layout = images.map((_, i) => `${(i % o.cols) * o.tileW}_${Math.floor(i / o.cols) * tileH}`).join('|');
+  const filter = images.length === 1 ? parts[0].replace(/\[t0\]$/, '') : `${parts.join(';')};${images.map((_, i) => `[t${i}]`).join('')}xstack=inputs=${images.length}:layout=${layout}:fill=black`;
+  const r = await run(ffmpegPath(), ['-hide_banner', '-nostdin', '-y', ...images.flatMap((f) => ['-i', f]), '-filter_complex', filter, '-frames:v', '1', '-q:v', '3', out]);
+  if (r.code !== 0) throw new Error(`contact sheet failed: ${r.stderr.slice(-400)}`);
+}
+
+/** Grab a frame at a time (seconds) as JPEG. */
+export async function grabFrame(file: string, sec: number, out: string, width = 640): Promise<void> {
+  mkdirSync(dirname(out), { recursive: true });
+  const r = await run(ffmpegPath(), ['-hide_banner', '-nostdin', '-y', '-ss', sec.toFixed(3), '-i', file, '-frames:v', '1', '-vf', `scale=${width}:-2`, '-q:v', '3', out]);
+  if (r.code !== 0) throw new Error(`frame grab failed: ${r.stderr.slice(-300)}`);
 }

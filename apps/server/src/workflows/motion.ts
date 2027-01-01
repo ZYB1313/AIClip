@@ -35,6 +35,8 @@ export function paramsZod(m: EffectManifest): ZodType<Record<string, unknown>> {
     }
     shape[k] = spec.default !== undefined ? (t as z.ZodType).default(spec.default as never) : t.optional();
   }
+  // generic layout tweaks understood by ShotComposition (review fixes)
+  for (const k of ['_scale', '_dx', '_dy']) shape[k] = z.coerce.number().optional();
   return z.object(shape) as unknown as ZodType<Record<string, unknown>>;
 }
 
