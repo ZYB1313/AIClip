@@ -6,6 +6,7 @@ import { api, fileUrl, isActive, latestJob, useProject, useProjectEvents } from 
 import { JobLine } from '../components/Jobs';
 import { Waveform } from '../components/Waveform';
 import { LivePreview } from '../components/motion/LivePreview';
+import { EffectThumb } from '../components/motion/EffectPreview';
 import { MotionPicker, ParamForm, Slider, type Keyframe } from '../components/motion/ParamForm';
 import { zh } from '../i18n/zh';
 import { useUi } from '../store';
@@ -127,6 +128,8 @@ export function Director() {
             <Dictionary
               effects={data?.effects ?? []}
               shot={shot}
+              projectId={id}
+              assets={proj?.assets ?? []}
               onApply={(e, preset) => {
                 if (!shot) return;
                 void call('PATCH', `/shots/${shot.id}`, { effectId: e.id, layout: e.layouts[0], params: { ...defaultsOf(e), ...preset } }).then((ok) => ok && setDrawer('inspector'));
@@ -140,7 +143,7 @@ export function Director() {
   );
 }
 
-function MusicBar(props: { id: string; data?: DirectorData; musicLocked: boolean; busy: boolean; job?: Parameters<typeof JobLine>[0]['job']; bgms: { id: string; originalName: string; peaksPath?: string }[]; onCall: (m: string, p: string, b?: object) => Promise<unknown> }) {
+export function MusicBar(props: { id: string; data?: DirectorData; musicLocked: boolean; busy: boolean; job?: Parameters<typeof JobLine>[0]['job']; bgms: { id: string; originalName: string; peaksPath?: string }[]; onCall: (m: string, p: string, b?: object) => Promise<unknown> }) {
   const { data, musicLocked, bgms } = props;
   const track = data?.beatmap?.tracks[0];
   const cue = data?.audioPlan?.bgm[0];
@@ -236,11 +239,11 @@ function ShotCard({ shot, fps, projectId, active, onClick, poster }: { shot: Sho
 
 type Draft = { effectId?: string; layout: Shot['layout']; params: Record<string, unknown>; transitionIn: Shot['transitionIn']; transitionOut: Shot['transitionOut'] };
 const draftOf = (s: Shot): Draft => ({ effectId: s.effectId, layout: s.layout, params: s.params, transitionIn: s.transitionIn, transitionOut: s.transitionOut });
-const defaultsOf = (e: EffectManifest) => Object.fromEntries(Object.entries(e.paramsSchema).filter(([, v]) => v.default !== undefined).map(([k, v]) => [k, v.default]));
+export const defaultsOf = (e: EffectManifest) => Object.fromEntries(Object.entries(e.paramsSchema).filter(([, v]) => v.default !== undefined).map(([k, v]) => [k, v.default]));
 const UNIVERSAL = ['_scale', '_dx', '_dy', '_keyframes', '_ease'];
 const TRANSITION_CHOICES = TRANSITIONS.filter((x) => TRANSITION_LABELS[x]);
 
-function Inspector({ id, shot, effects, fps, locked, onCall, busy, assets }: { id: string; shot: Shot | null; effects: EffectManifest[]; fps: number; locked: boolean; onCall: (m: string, p: string, b?: object) => Promise<unknown>; busy: boolean; assets: Asset[] }) {
+export function Inspector({ id, shot, effects, fps, locked, onCall, busy, assets }: { id: string; shot: Shot | null; effects: EffectManifest[]; fps: number; locked: boolean; onCall: (m: string, p: string, b?: object) => Promise<unknown>; busy: boolean; assets: Asset[] }) {
   const [tab, setTab] = useState<'visual' | 'content' | 'audio' | 'acceptance'>('visual');
   const [draft, setDraft] = useState<Draft | null>(null);
   const [view, setView] = useState<'live' | 'rendered'>('live');
@@ -497,7 +500,8 @@ function Inspector({ id, shot, effects, fps, locked, onCall, busy, assets }: { i
   );
 }
 
-function Dictionary({ effects, shot, onApply }: { effects: EffectManifest[]; shot: Shot | null; onApply: (e: EffectManifest, preset?: Record<string, unknown>) => void }) {
+export function Dictionary({ effects, shot, onApply, projectId, assets }: { effects: EffectManifest[]; shot: Shot | null; onApply: (e: EffectManifest, preset?: Record<string, unknown>) => void; projectId?: string; assets?: Asset[] }) {
+  const [hoverPreset, setHoverPreset] = useState<Record<string, Record<string, unknown> | undefined>>({});
   const [q, setQ] = useState('');
   const groups = useMemo(() => {
     const k = q.trim().toLowerCase();
@@ -512,29 +516,36 @@ function Dictionary({ effects, shot, onApply }: { effects: EffectManifest[]; sho
         !g.items.length ? null : (
           <div key={g.c}>
             <div className="label">{g.c}</div>
+            <div className="grid grid-cols-2 gap-2">
             {g.items.map((e) => (
-              <div key={e.id} className="border border-line bg-panel2 p-2.5 mb-2 text-xs space-y-1.5">
-                <div className="flex items-center gap-2">
-                  <b className="text-ink">{e.name}</b>
-                  <span className="text-mute">{e.englishName}</span>
-                  <span className="flex-1" />
-                  <button className="btn btn-sm" disabled={!shot || shot.locked} onClick={() => onApply(e)}>
-                    {t.applyEffect}
-                  </button>
-                </div>
-                <div className="text-ink/80">{e.prompt}</div>
-                <div className="text-mute">适用：{e.useCases.join('、')}</div>
-                {e.presets.length > 0 && (
-                  <div className="flex flex-wrap gap-1">
-                    {e.presets.map((p) => (
-                      <button key={p.name} className="chip hover:border-accent" disabled={!shot || shot.locked} onClick={() => onApply(e, p.params)}>
-                        {p.name}
-                      </button>
-                    ))}
+              <div key={e.id} className="border border-line bg-panel2 text-xs flex flex-col">
+                <EffectThumb effect={e} preset={hoverPreset[e.id]} projectId={projectId} assets={assets} />
+                <div className="p-2 space-y-1.5 flex-1 flex flex-col">
+                  <div className="flex items-center gap-1">
+                    <b className="text-ink truncate" title={e.englishName}>
+                      {e.name}
+                    </b>
+                    <span className="flex-1" />
+                    <button className="btn btn-sm" disabled={!shot || shot.locked} onClick={() => onApply(e)} title={t.applyEffect}>
+                      {zh.common.apply}
+                    </button>
                   </div>
-                )}
+                  <div className="text-mute line-clamp-2" title={e.prompt}>
+                    {e.prompt}
+                  </div>
+                  {e.presets.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {e.presets.map((p) => (
+                        <button key={p.name} className="chip hover:border-accent" disabled={!shot || shot.locked} onMouseEnter={() => setHoverPreset((h) => ({ ...h, [e.id]: p.params }))} onClick={() => onApply(e, p.params)}>
+                          {p.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             ))}
+            </div>
           </div>
         ),
       )}

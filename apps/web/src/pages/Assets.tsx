@@ -4,16 +4,18 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FILES, formatTimecode, type Asset, type AssetKind, type EffectManifest, type ShotPlan } from '@aiclip/core';
 import { api, fileUrl, isActive, latestJob, useProject, useProjectEvents } from '../api';
 import { JobLine } from '../components/Jobs';
+import { EffectThumb } from '../components/motion/EffectPreview';
 import { zh } from '../i18n/zh';
 import { useUi } from '../store';
 
 const t = zh.assets;
-type Tab = 'files' | 'effects' | 'rules' | 'skills';
+type Tab = 'effects' | 'rules' | 'skills';
 
+/** 动效库: templates (with live previews), project rules, Skill export. Project files live on the 素材 page. */
 export function Assets() {
   const { id } = useParams() as { id?: string };
-  const [tab, setTab] = useState<Tab>(id ? 'files' : 'effects');
-  const tabs: Tab[] = id ? ['files', 'effects', 'rules', 'skills'] : ['effects'];
+  const [tab, setTab] = useState<Tab>('effects');
+  const tabs: Tab[] = id ? ['effects', 'rules', 'skills'] : ['effects'];
   return (
     <div className="h-full flex flex-col p-3 gap-3 min-h-0">
       <div className="flex items-center gap-1">
@@ -25,7 +27,6 @@ export function Assets() {
         ))}
       </div>
       <div className="flex-1 min-h-0 overflow-auto">
-        {tab === 'files' && id && <Files id={id} />}
         {tab === 'effects' && <Effects id={id} />}
         {tab === 'rules' && id && <Rules id={id} />}
         {tab === 'skills' && id && <Skills id={id} />}
@@ -34,102 +35,8 @@ export function Assets() {
   );
 }
 
-function Files({ id }: { id: string }) {
-  const { data } = useProject(id);
-  useProjectEvents(id);
-  const qc = useQueryClient();
-  const notify = useUi((s) => s.notify);
-  const input = useRef<HTMLInputElement>(null);
-  const [kind, setKind] = useState<AssetKind | ''>('');
-  const assets = data?.assets ?? [];
-  const upload = async (files: FileList | null) => {
-    if (!files?.length) return;
-    const fd = new FormData();
-    if (kind) fd.append('kind', kind);
-    // natural file-name order (录音1, 录音2 … 录音10), so several voice recordings arrive in speaking order
-    for (const f of Array.from(files).sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true }))) fd.append('file', f, f.name);
-    try {
-      await fetch(`/api/projects/${id}/assets`, { method: 'POST', body: fd }).then((r) => (r.ok ? r.json() : r.json().then((j) => Promise.reject(new Error(j.error)))));
-      void qc.invalidateQueries({ queryKey: ['project', id] });
-    } catch (e) {
-      notify((e as Error).message, 'error');
-    }
-  };
-  return (
-    <div className="space-y-3">
-    <div className="grid gap-3" style={{ gridTemplateColumns: 'minmax(320px, 1fr) minmax(360px, 1.2fr)' }}>
-      <VoiceOrder id={id} assets={assets} />
-      <TtsPanel id={id} jobs={data?.jobs} />
-    </div>
-    <div className="panel">
-      <div
-        className="p-3 flex items-center gap-2 border-b border-line"
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          e.preventDefault();
-          void upload(e.dataTransfer.files);
-        }}
-      >
-        <select className="input !w-auto !h-8" value={kind} onChange={(e) => setKind(e.target.value as AssetKind)}>
-          <option value="">按扩展名自动分类</option>
-          {Object.entries(t.kinds).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
-        <button className="btn btn-primary" onClick={() => input.current?.click()}>
-          {t.import}
-        </button>
-        <span className="text-xs text-mute">也可以把文件拖到这一栏。原始文件导入后只读，所有修改都在副本和工程文件上进行。</span>
-        <input ref={input} type="file" multiple hidden onChange={(e) => void upload(e.target.files)} />
-      </div>
-      <table className="w-full text-xs">
-        <thead className="text-mute">
-          <tr className="text-left">
-            <th className="p-2 w-24"></th>
-            <th className="p-2">文件</th>
-            <th className="p-2 w-32">{t.kind}</th>
-            <th className="p-2 w-24">时长</th>
-            <th className="p-2 w-28">规格</th>
-            <th className="p-2">位置</th>
-          </tr>
-        </thead>
-        <tbody>
-          {assets.map((a) => (
-            <tr key={a.id} className="border-t border-line">
-              <td className="p-2">{a.posterPath ? <img src={fileUrl(id, a.posterPath)} className="w-20 rounded" /> : <div className="w-20 h-11 bg-bg rounded" />}</td>
-              <td className="p-2 text-ink">{a.originalName}</td>
-              <td className="p-2">
-                <select
-                  className="input !h-7"
-                  value={a.kind}
-                  onChange={(e) =>
-                    void api('PATCH', `/api/projects/${id}/assets/${a.id}`, { kind: e.target.value }).then(() => qc.invalidateQueries({ queryKey: ['project', id] }))
-                  }
-                >
-                  {Object.entries(t.kinds).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
-              </td>
-              <td className="p-2 font-mono">{a.probe.duration ? formatTimecode(a.probe.duration) : '—'}</td>
-              <td className="p-2 text-mute">{a.probe.hasVideo ? `${a.probe.width}×${a.probe.height} ${a.probe.fps ? Math.round(a.probe.fps) + 'fps' : ''}` : a.probe.hasAudio ? `${a.probe.sampleRate ?? ''} Hz` : '—'}</td>
-              <td className="p-2 font-mono text-[11px] text-mute break-all">{a.path}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {!assets.length && <div className="p-6 text-mute text-sm">还没有素材。</div>}
-    </div>
-    </div>
-  );
-}
-
 /** A-roll order: the rough cut joins voice recordings in this order. Drag, arrows, or one-click sorts. */
-function VoiceOrder({ id, assets }: { id: string; assets: Asset[] }) {
+export function VoiceOrder({ id, assets }: { id: string; assets: Asset[] }) {
   const qc = useQueryClient();
   const notify = useUi((s) => s.notify);
   const arolls = [...assets].filter((a) => a.kind === 'aroll').sort((a, b) => a.order - b.order);
@@ -184,6 +91,8 @@ function VoiceOrder({ id, assets }: { id: string; assets: Asset[] }) {
           >
             <span className="font-mono text-mute w-5 text-right">{i + 1}</span>
             <span className="text-faint">⋮⋮</span>
+            {a.posterPath ? <img src={fileUrl(id, a.posterPath)} className="w-12 h-7 object-cover rounded-sm" /> : <span className="w-12 h-7 grid place-items-center bg-bg text-mute rounded-sm">♪</span>}
+            <span className={`chip ${a.probe.hasVideo ? 'border-accent text-accent' : ''}`}>{a.probe.hasVideo ? zh.media.videoVoice : zh.media.audioVoice}</span>
             <span className="flex-1 truncate text-ink" title={a.originalName}>
               {a.originalName}
             </span>
@@ -204,7 +113,7 @@ function VoiceOrder({ id, assets }: { id: string; assets: Asset[] }) {
 }
 
 /** Text → AI voice-over. */
-function TtsPanel({ id, jobs }: { id: string; jobs?: Parameters<typeof latestJob>[0] }) {
+export function TtsPanel({ id, jobs }: { id: string; jobs?: Parameters<typeof latestJob>[0] }) {
   const notify = useUi((s) => s.notify);
   const qc = useQueryClient();
   const { data: info } = useQuery({ queryKey: ['tts-info'], queryFn: () => api<{ provider: string; mock: boolean; model: string; voice: string; voices: string[] }>('GET', '/api/tts/info') });
@@ -277,9 +186,11 @@ function TtsPanel({ id, jobs }: { id: string; jobs?: Parameters<typeof latestJob
   );
 }
 
-function EffectRow({ e, children }: { e: EffectManifest; children?: React.ReactNode }) {
+function EffectRow({ e, children, projectId, assets }: { e: EffectManifest; children?: React.ReactNode; projectId?: string; assets?: Asset[] }) {
   return (
-    <div className="panel bg-panel2 p-3 text-xs space-y-1">
+    <div className="panel bg-panel2 p-3 text-xs grid gap-3" style={{ gridTemplateColumns: '200px minmax(0,1fr)' }}>
+      <EffectThumb effect={e} projectId={projectId} assets={assets} />
+      <div className="space-y-1 min-w-0">
       <div className="flex items-center gap-2">
         <b className="text-[13px]">{e.name}</b>
         <span className="text-mute">{e.englishName}</span>
@@ -290,6 +201,7 @@ function EffectRow({ e, children }: { e: EffectManifest; children?: React.ReactN
       </div>
       <div className="text-mute">适用：{e.useCases.join('、')} · 来源：{e.source}</div>
       <div className="text-ink/80">{e.prompt}</div>
+      </div>
     </div>
   );
 }
@@ -300,6 +212,7 @@ function Effects({ id }: { id?: string }) {
   const lib = useQuery({ queryKey: ['library'], queryFn: () => api<{ effects: EffectManifest[] }>('GET', '/api/library/effects') });
   const dir = useQuery({ queryKey: ['director', id], enabled: Boolean(id), queryFn: () => api<{ effects: EffectManifest[]; shotPlan: ShotPlan | null }>('GET', `/api/projects/${id}/director`) });
   const projectEffects = dir.data?.effects ?? [];
+  const { data: proj } = useProject(id);
   const customShots = dir.data?.shotPlan?.shots.filter((s) => s.customComponent) ?? [];
   const act = async (fn: () => Promise<unknown>) => {
     try {
@@ -316,7 +229,7 @@ function Effects({ id }: { id?: string }) {
         <section className="space-y-2">
           <div className="label">本项目可用的模板（{projectEffects.length}）</div>
           {projectEffects.map((e) => (
-            <EffectRow key={e.id} e={e} />
+            <EffectRow key={e.id} e={e} projectId={id} assets={proj?.assets} />
           ))}
           {customShots.length > 0 && (
             <>
@@ -347,7 +260,7 @@ function Effects({ id }: { id?: string }) {
         <div className="label">跨项目动效库（{lib.data?.effects.length ?? 0}）：候选要人工通过后，新项目才会带上</div>
         {!lib.data?.effects.length && <div className="text-mute text-xs">库里还没有东西。项目里好用的自定义组件可以在左边入库。</div>}
         {lib.data?.effects.map((e) => (
-          <EffectRow key={e.id} e={e}>
+          <EffectRow key={e.id} e={e} projectId={id} assets={proj?.assets}>
             {e.status === 'candidate' ? (
               <button className="btn btn-sm btn-primary" onClick={() => void act(() => api('POST', `/api/library/effects/${e.id}/approve`))}>
                 通过

@@ -279,7 +279,8 @@ export function previewTimeline(s: Services, h: ProjectHandle, plan: RoughcutPla
 }
 
 export function nextVersion(cur: string): string {
-  const n = Number(cur.replace(/^v/, '')) || 0;
+  // manual timeline edits add a minor part (v1.3); the next locked rough cut is v2
+  const n = parseInt(cur.replace(/^v/, ''), 10) || 0;
   return `v${n + 1}`;
 }
 
@@ -356,6 +357,7 @@ export function roughcutExportHandler(s: Services) {
       crossfadeMs: plan?.settings.crossfadeMs ?? 10,
       burnSrt: burn ? srt : undefined,
       fontName: loadSettings().defaults.subtitleFont,
+      subtitleStyle: s.projects.read(h).subtitleStyle,
       crf: draft ? 26 : 20,
       preset: draft ? 'veryfast' : 'medium',
       tempDir: join(h.root, DIRS.temp, `export_${Date.now()}`),

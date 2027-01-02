@@ -13,6 +13,7 @@ export function Lobby() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const notify = useUi((s) => s.notify);
+  const setPendingImport = useUi((s) => s.setPendingImport);
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [drag, setDrag] = useState(false);
@@ -35,15 +36,11 @@ export function Lobby() {
       const scriptFile = files.find((f) => /\.(md|txt)$/i.test(f.name));
       const script = form.script || (scriptFile ? await scriptFile.text() : '');
       const res = await api('POST', '/api/projects', { ...form, title: form.title || '未命名项目', script });
+      // media goes through the import wizard on the 素材 page, where each file gets its role and order
       const media = files.filter((f) => f !== scriptFile);
-      if (media.length) {
-        const fd = new FormData();
-        fd.append('autoTranscribe', 'true');
-        for (const f of media) fd.append('file', f, f.name);
-        await api('POST', `/api/projects/${res.project.id}/assets`, fd);
-      }
+      setPendingImport(media);
       await qc.invalidateQueries({ queryKey: ['projects'] });
-      navigate(`/p/${res.project.id}/roughcut`);
+      navigate(`/p/${res.project.id}/media`);
     } catch (e) {
       notify((e as Error).message, 'error');
     } finally {

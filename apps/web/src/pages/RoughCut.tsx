@@ -319,9 +319,14 @@ export function RoughCut() {
           </>
         )}
         {locked && (
-          <button className="btn" onClick={() => void start('/roughcut/unlock')}>
+          <button className="btn" onClick={() => confirm('解锁后再次锁定会按逐字稿重新生成时间线，在「动画 / 特效 / 字幕」里对时间线做的手动修改会被替换（旧版本留档）。继续解锁？') && void start('/roughcut/unlock')}>
             {t.unlock}
           </button>
+        )}
+        {locked && (
+          <Link className="btn btn-accent" to={`/p/${id}/edit/motion`}>
+            下一步：动画 →
+          </Link>
         )}
         <button className="btn" disabled={!tl || isActive(jExport)} onClick={() => void start('/roughcut/export', { quality: 'draft' })}>
           {t.exportDraft}
@@ -356,7 +361,7 @@ export function RoughCut() {
             <div className="text-mute space-y-2">
               <div>{arolls.length ? t.noTranscript : t.noVoice}</div>
               {!arolls.length && (
-                <Link className="btn btn-sm" to={`/p/${id}/assets`}>
+                <Link className="btn btn-sm" to={`/p/${id}/media`}>
                   {t.goTts}
                 </Link>
               )}

@@ -10,6 +10,7 @@ import { exportClips, loudness, subtitlesFilter } from '../media';
 import type { ProjectHandle } from '../projects';
 import { loadSettings } from '../settings';
 import { loadMusic } from './music';
+import { shotGenerateHandler } from './motion';
 import { loadPlan, readTimeline, toSrt } from './roughcut';
 import type { Services } from './services';
 import { loadShotPlan } from './storyboard';
@@ -81,7 +82,7 @@ export async function assemble(s: Services, h: ProjectHandle, o: AssembleOptions
   const srtName = `${o.outName}.srt`;
   writeFileSync(join(outDir, srtName), toSrt(captions, tl.fps), 'utf8');
   if (o.burnSubtitles && captions.length) {
-    vf.push(`${v}${subtitlesFilter(srtName, loadSettings().defaults.subtitleFont)}[vout]`);
+    vf.push(`${v}${subtitlesFilter(srtName, s.projects.read(h).subtitleStyle, loadSettings().defaults.subtitleFont)}[vout]`);
   } else vf.push(`${v}null[vout]`);
 
   // audio: dialogue + BGM cues + SFX
@@ -136,6 +137,12 @@ export async function assemble(s: Services, h: ProjectHandle, o: AssembleOptions
 export function previewAssembleHandler(s: Services) {
   return async (ctx: import('../jobs').JobContext) => {
     const h = s.projects.get(ctx.project.id);
+    // shots placed or re-timed on the timeline since their last render get rendered first
+    const stale = (loadShotPlan(h)?.shots ?? []).filter((x) => !x.locked && (x.effectId || x.customComponent) && x.visualType !== 'speaker' && (!x.preview || x.status === 'planned' || !existsSync(join(h.root, x.preview.path))));
+    if (stale.length) {
+      ctx.log(`先渲染 ${stale.length} 个还没有预览（或时长已改）的镜头：${stale.map((x) => x.id).join('、')}`);
+      await shotGenerateHandler(s)({ ...ctx, params: { shotIds: stale.map((x) => x.id) }, progress: (p: number, l?: string) => ctx.progress(p * 0.5, l) });
+    }
     const plan = loadShotPlan(h);
     const motionFiles = new Map<string, string>();
     for (const sh of plan?.shots ?? []) if (sh.preview && sh.visualType !== 'speaker' && existsSync(join(h.root, sh.preview.path))) motionFiles.set(sh.id, join(h.root, sh.preview.path));

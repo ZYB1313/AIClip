@@ -14,6 +14,25 @@ export const SourceSchema = z.object({
 });
 export type Source = z.infer<typeof SourceSchema>;
 
+// ---------------------------------------------------------------- subtitle style
+const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+export const SubtitleStyleSchema = z.object({
+  /** empty = the default subtitle font from settings */
+  fontName: z.string().default(''),
+  fontSize: z.number().min(6).max(60).default(16),
+  bold: z.boolean().default(false),
+  color: hexColor.default('#FFFFFF'),
+  outlineColor: hexColor.default('#000000'),
+  outline: z.number().min(0).max(8).default(1.2),
+  /** opaque box behind the text instead of an outline */
+  box: z.boolean().default(false),
+  boxColor: hexColor.default('#000000'),
+  boxOpacity: z.number().min(0).max(1).default(0.55),
+  position: z.enum(['bottom', 'middle', 'top']).default('bottom'),
+  marginV: z.number().int().min(0).max(200).default(22),
+});
+export type SubtitleStyle = z.infer<typeof SubtitleStyleSchema>;
+
 // ---------------------------------------------------------------- project.json
 export const ProjectStageSchema = z.enum([
   'draft',
@@ -51,6 +70,8 @@ export const ProjectSchema = z.object({
     })
     .default({ roughcutLocked: false, musicLocked: false, storyboardLocked: false, finalLocked: false }),
   currentVersion: z.string().default('v0'),
+  /** burned-in subtitle look (字幕 step); sizes are in ASS units of a 288-line script (libass default for SRT) */
+  subtitleStyle: SubtitleStyleSchema.default(() => SubtitleStyleSchema.parse({})),
   createdAt: isoDate,
   updatedAt: isoDate,
 });

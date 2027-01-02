@@ -4,7 +4,7 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { EffectManifestSchema, type EffectManifest } from '@aiclip/core';
-import { env } from '../env';
+import { env, seedDir } from '../env';
 import type { ProjectHandle } from '../projects';
 import { motionRoot } from '../render';
 import { loadShotPlan } from './storyboard';
@@ -104,4 +104,18 @@ export function installEffect(projectRoot: string, id: string) {
   if (!existsSync(src)) throw Object.assign(new Error('effect not found'), { statusCode: 404 });
   if (!existsSync(dest)) cpSync(src, dest, { recursive: true });
   writeEffectRegistry(projectRoot);
+}
+
+/** Built-in templates added to AIClip after a project was created are copied in (never overwrites). */
+export function ensureBuiltinEffects(projectRoot: string) {
+  const src = join(seedDir(), 'remotion', 'src', 'effects');
+  const dest = join(motionRoot(projectRoot), 'src', 'effects');
+  if (!existsSync(src) || !existsSync(dest)) return;
+  let added = 0;
+  for (const d of readdirSync(src, { withFileTypes: true })) {
+    if (!d.isDirectory() || !existsSync(join(src, d.name, 'manifest.json')) || existsSync(join(dest, d.name))) continue;
+    cpSync(join(src, d.name), join(dest, d.name), { recursive: true });
+    added++;
+  }
+  if (added) writeEffectRegistry(projectRoot);
 }
