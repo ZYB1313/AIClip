@@ -8,6 +8,7 @@ import {
   buildCaptions,
   buildCaptionsArranged,
   buildTimeline,
+  captionDisplayText,
   CaptionsFileSchema,
   DIRS,
   FILES,
@@ -26,6 +27,7 @@ import {
   type CutItem,
   type RoughcutPlan,
   type Segment,
+  type SubtitleStyle,
   type Timeline,
   type Transcript,
   type Word,
@@ -321,8 +323,13 @@ export function roughcutApplyHandler(s: Services) {
   };
 }
 
-export function toSrt(captions: Caption[], fps: number): string {
-  return captions.map((c, i) => `${i + 1}\n${srtTimestamp(c.startFrame / fps)} --> ${srtTimestamp(c.endFrame / fps)}\n${c.text}\n`).join('\n');
+/** SRT of the captions as they are shown: the subtitle style's punctuation rule applies (empty cues dropped). */
+export function toSrt(captions: Caption[], fps: number, punctuation?: SubtitleStyle['punctuation']): string {
+  return captions
+    .map((c) => ({ c, text: captionDisplayText(c.text, punctuation) }))
+    .filter((x) => x.text.trim())
+    .map(({ c, text }, i) => `${i + 1}\n${srtTimestamp(c.startFrame / fps)} --> ${srtTimestamp(c.endFrame / fps)}\n${text}\n`)
+    .join('\n');
 }
 
 export function roughcutExportHandler(s: Services) {
@@ -341,7 +348,7 @@ export function roughcutExportHandler(s: Services) {
     const outDir = join(h.root, DIRS.review, 'roughcut');
     const name = `roughcut_${timeline.version}${draft ? '_draft' : ''}`;
     const srt = `${name}.srt`;
-    writeFileSync(join(outDir, srt), toSrt(captions, timeline.fps), 'utf8');
+    writeFileSync(join(outDir, srt), toSrt(captions, timeline.fps, s.projects.read(h).subtitleStyle.punctuation), 'utf8');
     const clips = timeline.tracks[0].clips.map((c) => {
       const a = assets.find((x) => x.id === c.assetId)!;
       const file = s.projects.abs(h, draft && a.proxyPath ? a.proxyPath : a.path);

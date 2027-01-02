@@ -176,3 +176,23 @@ Known issues:
 - The first run found `Alignment=8` put "top" captions at the left: libass reads SRT force_style alignment in legacy SSA numbers. Fixed (2 bottom / 6 top / 10 middle).
 - Custom (AI-written) component shots are shown as the speaker picture in the browser monitor; the review cut and final render them.
 - Relocking the rough cut rebuilds the timeline from the transcript; manual timeline edits are replaced (old versions stay in `07-剪辑工程/versions`). The unlock button warns.
+
+## Feedback round: voice-over + footage, transcription fixes, material handling (`pnpm accept:broll`, 2027-01-02)
+
+**29/29 checks passed** (175 s). Regression: `pnpm accept:voice` 23/23, `pnpm accept:post` 24/24, `pnpm accept:slice2` 16/16, `pnpm test` 71/71 (23 new unit tests: batch replacement, punctuation, B-roll matching and placement, STT chunk planning).
+
+- Transcription options: hot words and a replacement list saved in `project.json`; a new transcript gets the saved replacements automatically (the job logs them).
+- Delete material: an unused reference image leaves the project, its file moves to `08-临时文件与缓存/回收站/` with an `.asset.json` record; deleting the voice-over while the locked timeline uses it is refused with a message that says where it is used.
+- Batch replace: transcript text and per-character words change together (`下期见 → 下次见`) and the pair is remembered; after the lock it reaches the timeline captions too (`日落 → 落日`).
+- Punctuation shown as spaces: program monitor captions carry no `，。！？` (e.g. 「大家好 今天聊聊配音剪辑 口播」) while `captions.json` keeps the punctuation.
+- Storyboard from an old desktop client (`{ force: {} }`, what the async `confirm()` produced) is accepted; a really bad request now names the field (`请求参数不正确（force：…）`).
+- Footage analysis with the mock vision model: 3 clips analysed, every result labelled 〔模拟视觉·只看了文件名〕.
+- 按口播自动配画面 on a voice-only cut (AI voice-over, no picture): 4 full-frame shots cover 100 % of the 12.6 s timeline; the beach sentence shows the beach clip, the night-street sentence the street clip, the screen sentence the screenshot letterboxed; shots tile the timeline; a 3 s clip hands over instead of freezing; one undoable step; a re-run replaces its own shots; undo restores the previous picture track.
+- Review cut: same length as the timeline and **no black stretch** (FFmpeg blackdetect) — the voice-over is covered by footage everywhere. Raw material untouched.
+
+Also checked by hand in the browser (mock-only server): fold/unfold of the material bins, transcription settings panel, in-app delete confirmation and the refusal toast, 素材箱 with import button / 分析画面内容 / 按口播自动配画面, V2 filled with the matched shots in the monitor, subtitle panel with the punctuation buttons and batch replace.
+
+Known issues:
+- With the mock providers matching only uses words in file names (and tags/descriptions you type); real content matching needs a vision model on the `vlm` route (frames only) and a real LLM on `llm.plan`.
+- Auto B-roll shots are rendered (Remotion) before the review cut, like every V2 shot: many short shots make the first review render slower.
+- Starting a second dev server on the same projects folder marks jobs running in the first one as interrupted (startup recovery); run one server per projects folder.

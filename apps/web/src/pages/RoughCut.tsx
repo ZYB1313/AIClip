@@ -6,7 +6,8 @@ import { api, fileUrl, isActive, latestJob, useProject, useProjectEvents } from 
 import { JobLine } from '../components/Jobs';
 import { Waveform } from '../components/Waveform';
 import { zh } from '../i18n/zh';
-import { useUi } from '../store';
+import { ask, useUi } from '../store';
+import { TranscriptionSettings } from '../components/TranscriptionSettings';
 
 const t = zh.roughcut;
 
@@ -270,7 +271,7 @@ export function RoughCut() {
   };
 
   const lock = async () => {
-    if (pendingItems.length && !confirm(`${t.forceLock}（${pendingItems.length}）`)) return;
+    if (pendingItems.length && !(await ask(`${t.forceLock}（${pendingItems.length}）`))) return;
     await start('/roughcut/apply', { force: pendingItems.length > 0 });
   };
 
@@ -319,7 +320,7 @@ export function RoughCut() {
           </>
         )}
         {locked && (
-          <button className="btn" onClick={() => confirm('解锁后再次锁定会按逐字稿重新生成时间线，在「动画 / 特效 / 字幕」里对时间线做的手动修改会被替换（旧版本留档）。继续解锁？') && void start('/roughcut/unlock')}>
+          <button className="btn" onClick={async () => (await ask('解锁后再次锁定会按逐字稿重新生成时间线，在「动画 / 特效 / 字幕」里对时间线做的手动修改会被替换（旧版本留档）。继续解锁？', { ok: t.unlock })) && void start('/roughcut/unlock')}>
             {t.unlock}
           </button>
         )}
@@ -521,6 +522,7 @@ export function RoughCut() {
               {plan ? t.replan : t.plan}
             </button>
           </div>
+          <TranscriptionSettings projectId={id} project={project} compact />
           {plan && transcript && (
             <div className="panel bg-panel2 p-2.5 space-y-2 text-xs">
               <div className="label !mb-0">{t.tricks}</div>

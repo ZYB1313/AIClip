@@ -37,21 +37,23 @@ export const loadShotPlan = (h: ProjectHandle): ShotPlan | null => readJsonIf(jo
 const strip = (t: string) => t.replace(/[。！？!?，,、]+$/g, '');
 const GENERIC_ACCEPT = ['文字在安全区内', '不遮挡人脸和字幕', '开头结尾干净硬切'];
 
+// Lenient on purpose: real models write `"effectId": null`, leave out empty fields or invent an intent.
+// One sloppy field must not fail the whole storyboard; unknown values fall back to "keep the speaker".
 const DecisionSchema = z.object({
   shots: z.array(
     z.object({
-      segmentId: z.string(),
-      intent: z.enum(INTENTS),
-      intentNote: z.string(),
-      visualType: z.enum(['speaker', 'broll', 'motion', 'chart', 'screenshot', 'ai-visual']),
-      layout: z.enum(['overlay', 'fullframe']),
-      effectId: z.string().optional(),
-      params: z.record(z.string(), z.unknown()),
-      acceptance: z.array(z.string()),
+      segmentId: z.coerce.string(),
+      intent: z.enum(INTENTS).catch('continue'),
+      intentNote: z.string().nullish().transform((v) => v ?? ''),
+      visualType: z.enum(['speaker', 'broll', 'motion', 'chart', 'screenshot', 'ai-visual']).catch('speaker'),
+      layout: z.enum(['overlay', 'fullframe']).catch('overlay'),
+      effectId: z.string().nullish().transform((v) => v || undefined),
+      params: z.record(z.string(), z.unknown()).nullish().catch({}).transform((v) => v ?? {}),
+      acceptance: z.array(z.string()).nullish().catch([]).transform((v) => v ?? []),
     }),
   ),
 });
-type Decision = z.infer<typeof DecisionSchema>['shots'][number];
+type Decision = Omit<z.infer<typeof DecisionSchema>['shots'][number], 'effectId'> & { effectId?: string };
 
 /** Rule-based storyboard (mock provider): most shots keep the speaker; 2–4 signature motion shots. */
 export function heuristicStoryboard(sentences: Sentence[], effects: EffectManifest[], materials: string[] = []): Decision[] {
@@ -168,7 +170,7 @@ export function storyboardHandler(s: Services) {
     const byId = new Map(res.data.shots.map((d) => [d.segmentId, d]));
     const shots: Shot[] = [];
     sentences.forEach((sen, i) => {
-      const d = byId.get(sen.segmentId) ?? { segmentId: sen.segmentId, intent: 'continue', intentNote: '', visualType: 'speaker', layout: 'overlay', params: {}, acceptance: [] };
+      const d: Decision = byId.get(sen.segmentId) ?? { segmentId: sen.segmentId, intent: 'continue', intentNote: '', visualType: 'speaker', layout: 'overlay', params: {}, acceptance: [] };
       const start = i === 0 ? 0 : shots[shots.length - 1].endFrame;
       let end = i === sentences.length - 1 ? timeline.durationFrames : sentences[i + 1].startFrame;
       if (d.visualType !== 'speaker' && i < sentences.length - 1) end = Math.max(start + 15, snap(end));

@@ -30,8 +30,21 @@ export const SubtitleStyleSchema = z.object({
   boxOpacity: z.number().min(0).max(1).default(0.55),
   position: z.enum(['bottom', 'middle', 'top']).default('bottom'),
   marginV: z.number().int().min(0).max(200).default(22),
+  /** punctuation in the shown subtitles: keep it, show a space instead (common on short-video platforms), or drop it */
+  punctuation: z.enum(['keep', 'space', 'remove']).default('keep'),
 });
 export type SubtitleStyle = z.infer<typeof SubtitleStyleSchema>;
+
+// ---------------------------------------------------------------- transcription options
+export const ReplacementSchema = z.object({ from: z.string().min(1).max(100), to: z.string().max(100) });
+export type Replacement = z.infer<typeof ReplacementSchema>;
+export const TranscriptionOptionsSchema = z.object({
+  /** domain words (names, products, jargon) the speech-to-text provider should prefer */
+  hotwords: z.array(z.string().min(1).max(40)).max(200).default([]),
+  /** find → replace pairs applied to every new transcript (recurring mis-recognitions, spelling) */
+  replacements: z.array(ReplacementSchema).max(500).default([]),
+});
+export type TranscriptionOptions = z.infer<typeof TranscriptionOptionsSchema>;
 
 // ---------------------------------------------------------------- project.json
 export const ProjectStageSchema = z.enum([
@@ -72,6 +85,7 @@ export const ProjectSchema = z.object({
   currentVersion: z.string().default('v0'),
   /** burned-in subtitle look (字幕 step); sizes are in ASS units of a 288-line script (libass default for SRT) */
   subtitleStyle: SubtitleStyleSchema.default(() => SubtitleStyleSchema.parse({})),
+  transcription: TranscriptionOptionsSchema.default(() => TranscriptionOptionsSchema.parse({})),
   createdAt: isoDate,
   updatedAt: isoDate,
 });
@@ -96,6 +110,16 @@ export const ProbeSchema = z.object({
 });
 export type Probe = z.infer<typeof ProbeSchema>;
 
+export const FootageAnalysisSchema = z.object({
+  source: SourceSchema,
+  summary: z.string().default(''),
+  tags: z.array(z.string()).default([]),
+  /** what is on screen around a time (seconds into the clip) */
+  moments: z.array(z.object({ t: z.number().nonnegative(), text: z.string() })).default([]),
+  analyzedAt: isoDate,
+});
+export type FootageAnalysis = z.infer<typeof FootageAnalysisSchema>;
+
 export const AssetSchema = z.object({
   id,
   kind: AssetKindSchema,
@@ -116,6 +140,8 @@ export const AssetSchema = z.object({
   license: z.string().default(''),
   importedAt: isoDate,
   order: z.number().int().default(0),
+  /** what the footage shows (footage_analyze: a vision model looks at sampled frames, never at video) */
+  analysis: FootageAnalysisSchema.optional(),
 });
 export type Asset = z.infer<typeof AssetSchema>;
 
@@ -487,6 +513,8 @@ export const JobTypeSchema = z.enum([
   'roughcut_export',
   'music_plan',
   'storyboard_plan',
+  'footage_analyze',
+  'broll_match',
   'shot_generate',
   'preview_assemble',
   'review_fix',

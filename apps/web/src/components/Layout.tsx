@@ -130,6 +130,41 @@ export function Layout() {
           {toast.text}
         </div>
       )}
+      <ConfirmDialog />
+    </div>
+  );
+}
+
+/** The in-app replacement for window.confirm (see ask in store.ts). */
+function ConfirmDialog() {
+  const req = useUi((s) => s.confirm);
+  useEffect(() => {
+    if (!req) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close(false);
+      if (e.key === 'Enter') close(true);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+  if (!req) return null;
+  function close(v: boolean) {
+    req!.resolve(v);
+    useUi.setState({ confirm: null });
+  }
+  return (
+    <div className="fixed inset-0 z-[60] bg-black/60 grid place-items-center p-6" onClick={(e) => e.target === e.currentTarget && close(false)}>
+      <div className="panel bg-panel w-full max-w-md p-4 space-y-4">
+        <div className="text-[13px] text-ink whitespace-pre-wrap leading-relaxed">{req.text}</div>
+        <div className="flex justify-end gap-2">
+          <button className="btn" onClick={() => close(false)}>
+            {zh.common.cancel}
+          </button>
+          <button autoFocus className={`btn ${req.danger ? 'border-danger text-danger' : 'btn-primary'}`} onClick={() => close(true)}>
+            {req.ok ?? zh.common.confirm}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

@@ -78,6 +78,9 @@ export class OpenAiCompatibleStt implements SttProvider {
     form.append('response_format', 'verbose_json');
     form.append('timestamp_granularities[]', 'word');
     form.append('timestamp_granularities[]', 'segment');
+    // Whisper-style APIs have no hot-word field; a prompt listing the terms steers spelling the same way
+    const prompt = [req.hotwords?.length ? `术语：${req.hotwords.slice(0, 60).join('、')}。` : '', req.prompt?.slice(-600) ?? ''].join('').trim();
+    if (prompt) form.append('prompt', prompt);
     const res = await fetchRetry(`${(this.cfg.baseUrl ?? 'https://api.openai.com/v1').replace(/\/$/, '')}/audio/transcriptions`, {
       method: 'POST',
       headers: { authorization: `Bearer ${this.apiKey}` },

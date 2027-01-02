@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { ArrangementSchema, CaptionsFileSchema, FILES, RoughcutPlanSchema, RoughcutSettingsSchema, TranscriptSchema } from '@aiclip/core';
+import { ArrangementSchema, CaptionsFileSchema, FILES, replaceInCaptions, replaceInSegments, ReplacementSchema, RoughcutPlanSchema, RoughcutSettingsSchema, TranscriptSchema } from '@aiclip/core';
 import { newId, nowIso, readJsonIf, writeJsonVersioned } from '../fsutil';
 import { loadPlan, previewTimeline, readTimeline } from '../workflows/roughcut';
 import { jobProject, type Services } from '../workflows/services';
@@ -21,6 +21,38 @@ export async function roughcutRoutes(app: FastifyInstance, s: Services) {
   app.get('/api/projects/:id/transcript', async (req) => {
     const h = s.projects.get((req.params as { id: string }).id);
     return { transcript: readJsonIf(join(h.root, FILES.transcript), TranscriptSchema) };
+  });
+
+  /**
+   * Batch find → replace in the transcript and in the timeline's captions (word timings kept).
+   * `remember` also adds the pairs to the project, so every later transcription gets them too.
+   */
+  app.post('/api/projects/:id/transcript/replace', async (req) => {
+    const h = s.projects.get((req.params as { id: string }).id);
+    const { pairs, remember } = z.object({ pairs: z.array(ReplacementSchema).min(1).max(500), remember: z.boolean().default(true) }).parse(req.body);
+    const clean = pairs.filter((p) => p.from.trim() && p.from !== p.to).map((p) => ({ from: p.from.trim(), to: p.to.trim() }));
+    if (!clean.length) throw Object.assign(new Error('没有要替换的词'), { statusCode: 400 });
+    let inTranscript = 0;
+    let inCaptions = 0;
+    const tr = readJsonIf(join(h.root, FILES.transcript), TranscriptSchema);
+    if (tr) {
+      const r = replaceInSegments(tr.segments, clean);
+      inTranscript = r.count;
+      if (r.count) writeJsonVersioned(h.root, FILES.transcript, TranscriptSchema, { ...tr, segments: r.segments });
+    }
+    const caps = readJsonIf(join(h.root, FILES.captions), CaptionsFileSchema);
+    if (caps) {
+      const r = replaceInCaptions(caps.captions, clean);
+      inCaptions = r.count;
+      if (r.count) writeJsonVersioned(h.root, FILES.captions, CaptionsFileSchema, { ...caps, captions: r.captions });
+    }
+    const project = remember
+      ? s.projects.update(h, (p) => {
+          const rest = p.transcription.replacements.filter((x) => !clean.some((c) => c.from === x.from));
+          p.transcription.replacements = [...rest, ...clean].slice(-500);
+        })
+      : s.projects.read(h);
+    return { inTranscript, inCaptions, project };
   });
 
   app.get('/api/projects/:id/roughcut', async (req) => {

@@ -5,3 +5,5 @@ export * from './roughcut';
 export * from './state';
 export * from './cn';
 export * from './timeline-edit';
+export * from './text';
+export * from './broll';

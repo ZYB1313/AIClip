@@ -1,9 +1,14 @@
 import type { FastifyInstance } from 'fastify';
 import { existsSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { z } from 'zod';
-import { AssetKindSchema, FILES, STYLE_PRESETS, SubtitleStyleSchema } from '@aiclip/core';
-import { ProjectService } from '../projects';
+import { AssetKindSchema, FILES, RoughcutPlanSchema, STYLE_PRESETS, SubtitleStyleSchema, TranscriptionOptionsSchema, TranscriptSchema } from '@aiclip/core';
+import { nowIso, readJsonIf, writeJsonVersioned } from '../fsutil';
+import { ProjectService, type ProjectHandle } from '../projects';
+import { loadMusic } from '../workflows/music';
+import { loadPlan, readTimeline } from '../workflows/roughcut';
 import { jobProject, type Services } from '../workflows/services';
+import { loadShotPlan } from '../workflows/storyboard';
 
 const CreateSchema = z.object({
   title: z.string().min(1).max(80),
@@ -24,7 +29,19 @@ const PatchSchema = z.object({
   directorNote: z.string().optional(),
   budgetLimit: z.number().nonnegative().optional(),
   subtitleStyle: SubtitleStyleSchema.optional(),
+  transcription: TranscriptionOptionsSchema.optional(),
 });
+
+/** Where an asset is still used (timeline, shots, music); empty when it can go. */
+function usesOf(h: ProjectHandle, assetId: string): string[] {
+  const out: string[] = [];
+  const tl = readTimeline(h);
+  if (tl?.tracks.some((t) => t.clips.some((c) => c.assetId === assetId))) out.push(`时间线 ${tl.version}（口播轨）`);
+  const shots = (loadShotPlan(h)?.shots ?? []).filter((x) => x.assetIds.includes(assetId) || JSON.stringify(x.params).includes(`"${assetId}"`));
+  if (shots.length) out.push(`镜头 ${shots.map((x) => x.id).join('、')}`);
+  if (loadMusic(h).audioPlan?.bgm.some((c) => c.assetId === assetId)) out.push('背景音乐方案');
+  return out;
+}
 
 const TEXT_FILES = new Set<string>([FILES.agents, FILES.script, FILES.refsMd]);
 
@@ -108,6 +125,30 @@ export async function projectRoutes(app: FastifyInstance, s: Services) {
     const h = s.projects.get(id);
     s.projects.updateAsset(h, assetId, (a) => void Object.assign(a, patch));
     return { assets: s.projects.assets(h).assets };
+  });
+
+  // Delete material: refused while something uses it; the file goes to the project's recycle folder.
+  app.delete('/api/projects/:id/assets/:assetId', async (req) => {
+    const { id, assetId } = req.params as { id: string; assetId: string };
+    const h = s.projects.get(id);
+    const asset = s.projects.assets(h).assets.find((a) => a.id === assetId);
+    if (!asset) throw Object.assign(new Error('素材不存在'), { statusCode: 404 });
+    const uses = usesOf(h, assetId);
+    if (uses.length) {
+      const hint = asset.kind === 'aroll' ? '口播在锁定的粗剪里：先在粗剪里解锁、删掉它的段落并重新锁定，' : '先在时间线上把它换掉或移除，';
+      throw Object.assign(new Error(`「${asset.originalName}」还在使用中：${uses.join('；')}。${hint}再删除。`), { statusCode: 409 });
+    }
+    const res = s.projects.removeAsset(h, assetId);
+    // keep the transcript and the rough-cut suggestions consistent with the material that is left
+    const tr = readJsonIf(join(h.root, FILES.transcript), TranscriptSchema);
+    if (tr?.segments.some((sg) => sg.assetId === assetId)) {
+      const { [assetId]: _gone, ...audioHashes } = tr.audioHashes;
+      writeJsonVersioned(h.root, FILES.transcript, TranscriptSchema, { ...tr, audioHashes, segments: tr.segments.filter((sg) => sg.assetId !== assetId) });
+    }
+    const plan = loadPlan(h);
+    if (plan?.items.some((i) => i.assetId === assetId)) writeJsonVersioned(h.root, FILES.roughcutPlan, RoughcutPlanSchema, { ...plan, items: plan.items.filter((i) => i.assetId !== assetId), updatedAt: nowIso() });
+    req.log.info({ project: h.id, asset: assetId, trashedTo: res.trashedTo }, 'asset removed');
+    return { assets: s.projects.assets(h).assets, trashedTo: res.trashedTo };
   });
 
   app.get('/api/projects/:id/health', async (req) => {

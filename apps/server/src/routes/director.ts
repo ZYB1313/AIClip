@@ -64,8 +64,23 @@ export async function directorRoutes(app: FastifyInstance, s: Services) {
 
   app.post('/api/projects/:id/storyboard/plan', async (req) => {
     const h = s.projects.get((req.params as { id: string }).id);
-    const { force } = z.object({ force: z.boolean().default(false) }).parse(req.body ?? {});
-    return { job: s.queue.enqueue(jobProject(s, h), 'storyboard_plan', { force }) };
+    // tolerant: older desktop builds sent { force: {} } (an async confirm() Promise serialised as an object)
+    const { force } = z.object({ force: z.unknown().optional() }).parse(req.body ?? {});
+    return { job: s.queue.enqueue(jobProject(s, h), 'storyboard_plan', { force: force === true }) };
+  });
+
+  /** 分析画面内容 (vision model on frames) for the given / all not yet analysed visual assets */
+  app.post('/api/projects/:id/footage/analyze', async (req) => {
+    const h = s.projects.get((req.params as { id: string }).id);
+    const body = z.object({ assetIds: z.array(z.string()).optional(), force: z.boolean().default(false) }).parse(req.body ?? {});
+    return { job: s.queue.enqueue(jobProject(s, h), 'footage_analyze', body) };
+  });
+
+  /** 按口播自动配画面: mode all = every sentence (voice-over without picture), relevant = where content fits */
+  app.post('/api/projects/:id/broll/match', async (req) => {
+    const h = s.projects.get((req.params as { id: string }).id);
+    const body = z.object({ mode: z.enum(['auto', 'all', 'relevant']).default('auto'), replace: z.boolean().default(true) }).parse(req.body ?? {});
+    return { job: s.queue.enqueue(jobProject(s, h), 'broll_match', body) };
   });
 
   app.post('/api/projects/:id/storyboard/:action', async (req) => {

@@ -9,7 +9,7 @@ import { LivePreview } from '../components/motion/LivePreview';
 import { EffectThumb } from '../components/motion/EffectPreview';
 import { MotionPicker, ParamForm, Slider, type Keyframe } from '../components/motion/ParamForm';
 import { zh } from '../i18n/zh';
-import { useUi } from '../store';
+import { ask, useUi } from '../store';
 
 const t = zh.director;
 const m = zh.motion;
@@ -86,7 +86,11 @@ export function Director() {
           <button
             className="btn btn-primary"
             disabled={project.gates.storyboardLocked || isActive(jStory)}
-            onClick={() => void call('POST', '/storyboard/plan', { force: !project.gates.musicLocked && confirm(`${t.musicFirst}\n仍然继续？`) })}
+            onClick={async () => {
+              const force = !project.gates.musicLocked && (await ask(`${t.musicFirst}\n仍然继续？`, { ok: '仍然继续' }));
+              if (!project.gates.musicLocked && !force) return;
+              void call('POST', '/storyboard/plan', { force });
+            }}
           >
             {t.planStoryboard}
           </button>

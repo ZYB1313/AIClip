@@ -6,7 +6,8 @@ import { api, fileUrl, isActive, latestJob, useProject, useProjectEvents } from 
 import { JobLine } from '../components/Jobs';
 import { EffectThumb } from '../components/motion/EffectPreview';
 import { zh } from '../i18n/zh';
-import { useUi } from '../store';
+import { ask, useUi } from '../store';
+import { DeleteButton, useDeleteAsset } from '../components/AssetActions';
 
 const t = zh.assets;
 type Tab = 'effects' | 'rules' | 'skills';
@@ -41,6 +42,7 @@ export function VoiceOrder({ id, assets }: { id: string; assets: Asset[] }) {
   const notify = useUi((s) => s.notify);
   const arolls = [...assets].filter((a) => a.kind === 'aroll').sort((a, b) => a.order - b.order);
   const [drag, setDrag] = useState<number | null>(null);
+  const del = useDeleteAsset(id);
   const save = async (list: Asset[]) => {
     try {
       const res = await api<{ assets: Asset[] }>('POST', `/api/projects/${id}/assets/reorder`, { ids: list.map((a) => a.id) });
@@ -104,6 +106,7 @@ export function VoiceOrder({ id, assets }: { id: string; assets: Asset[] }) {
             <button className="text-mute hover:text-ink px-1" title={t.down} disabled={i === arolls.length - 1} onClick={() => move(i, i + 1)}>
               ↓
             </button>
+            <DeleteButton onClick={() => void del(a)} />
           </li>
         ))}
         {!arolls.length && <li className="text-mute text-xs py-2">{zh.roughcut.noVoice}</li>}
@@ -275,7 +278,7 @@ function Effects({ id }: { id?: string }) {
                 加到本项目
               </button>
             )}
-            <button className="btn btn-sm" onClick={() => confirm(`从库里删除 ${e.name}？`) && void act(() => api('POST', `/api/library/effects/${e.id}/remove`))}>
+            <button className="btn btn-sm" onClick={async () => (await ask(`从库里删除 ${e.name}？`, { danger: true, ok: zh.common.delete })) && void act(() => api('POST', `/api/library/effects/${e.id}/remove`))}>
               {zh.common.delete}
             </button>
           </EffectRow>

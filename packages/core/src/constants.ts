@@ -43,6 +43,9 @@ export const PROJECT_TREE: string[] = [
   `${DIRS.state}/versions`,
 ];
 
+/** deleted material goes here (never straight to the bin): the user can still get it back */
+export const TRASH_DIR = `${DIRS.temp}/回收站`;
+
 // Files with a fixed location inside a project (relative, forward slashes).
 export const FILES = {
   project: 'project.json',

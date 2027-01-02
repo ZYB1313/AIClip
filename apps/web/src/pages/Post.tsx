@@ -2,15 +2,19 @@ import { useCallback, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { PlayerRef } from '@remotion/player';
-import { FRAME_TRANSITIONS, formatTimecode, SubtitleStyleSchema, TRANSITION_LABELS, TRANSITIONS, type Asset, type AudioPlan, type Beatmap, type EffectManifest, type Shot, type ShotPlan, type SubtitleStyle, type Timeline, type TimelineOp } from '@aiclip/core';
+import { captionDisplayText, FRAME_TRANSITIONS, formatTimecode, isVisualAsset, SubtitleStyleSchema, TRANSITION_LABELS, TRANSITIONS, type Asset, type AudioPlan, type Beatmap, type EffectManifest, type Shot, type ShotPlan, type SubtitleStyle, type Timeline, type TimelineOp, type JobRecord, type Replacement } from '@aiclip/core';
 import { api, fileUrl, isActive, latestJob, useProject, useProjectEvents } from '../api';
+import { DeleteButton, useDeleteAsset } from '../components/AssetActions';
+import { AnalysisButton, AnalysisLine, AutoBroll } from '../components/Footage';
 import { FontPicker } from '../components/FontPicker';
+import { ImportWizard } from '../components/ImportWizard';
+import { ReplaceRows, useApplyReplacements } from '../components/TranscriptionSettings';
 import { JobLine } from '../components/Jobs';
 import { TransitionThumb } from '../components/motion/EffectPreview';
 import { captionCss, ProgramMonitor, type ProgramData } from '../components/post/Program';
 import { ASSET_MIME, TimelineEditor, type Sel, type TlState } from '../components/post/TimelineEditor';
 import { zh } from '../i18n/zh';
-import { useUi } from '../store';
+import { ask, useUi } from '../store';
 import { defaultsOf, Dictionary, Inspector, MusicBar } from './Director';
 
 const t = zh.post;
@@ -138,7 +142,11 @@ export function Post() {
                 <button
                   className="btn btn-sm btn-primary"
                   disabled={project.gates.storyboardLocked || isActive(jStory)}
-                  onClick={() => void call('POST', '/storyboard/plan', { force: !project.gates.musicLocked && confirm(`${zh.director.musicFirst}\n仍然继续？`) })}
+                  onClick={async () => {
+                    const force = !project.gates.musicLocked && (await ask(`${zh.director.musicFirst}\n仍然继续？`, { ok: '仍然继续' }));
+                    if (!project.gates.musicLocked && !force) return;
+                    void call('POST', '/storyboard/plan', { force });
+                  }}
                 >
                   {zh.director.planStoryboard}
                 </button>
@@ -191,7 +199,7 @@ export function Post() {
           )}
           {panel === 'fx' && <FxPanel shot={shot} shots={dir?.shotPlan?.shots ?? []} fps={fps} locked={project.gates.storyboardLocked} onCall={call} />}
           {panel === 'subs' && st && <SubsPanel id={id} style={project.subtitleStyle} st={st} frame={frame} sel={sel} onSelect={setSel} onSeek={seek} onOp={onOp} defaultFont={program?.defaultFont ?? 'Microsoft YaHei'} onSaved={refresh} />}
-          {panel === 'bin' && <BinPanel id={id} assets={assets} frame={frame} fps={fps} duration={st?.timeline.durationFrames ?? 0} onOp={onOp} />}
+          {panel === 'bin' && <BinPanel id={id} assets={assets} jobs={proj?.jobs} locked={project.gates.storyboardLocked} frame={frame} fps={fps} duration={st?.timeline.durationFrames ?? 0} onOp={onOp} />}
         </div>
       </section>
 
@@ -329,6 +337,8 @@ function SubsPanel(props: { id: string; style: SubtitleStyle; st: TlState; frame
   const [style, setStyle] = useState<SubtitleStyle>(SubtitleStyleSchema.parse(props.style ?? {}));
   const [editing, setEditing] = useState<string | null>(null);
   const [text, setText] = useState('');
+  const [repl, setRepl] = useState<Replacement[]>([{ from: '', to: '' }]);
+  const applyRepl = useApplyReplacements(props.id);
   const fps = st.timeline.fps;
   const dirty = JSON.stringify(style) !== JSON.stringify(SubtitleStyleSchema.parse(props.style ?? {}));
   const set = (p: Partial<SubtitleStyle>) => setStyle({ ...style, ...p });
@@ -357,7 +367,7 @@ function SubsPanel(props: { id: string; style: SubtitleStyle; st: TlState; frame
         <div className="relative bg-[#333] overflow-hidden" style={{ height: 160 }}>
           <div className="absolute inset-0" style={{ background: 'linear-gradient(135deg,#3a4150,#1d2027)' }} />
           <div style={css.wrap}>
-            <span style={css.text}>{cur?.text ?? '字幕示例：今天聊聊剪辑'}</span>
+            <span style={css.text}>{captionDisplayText(cur?.text ?? '字幕示例：今天，聊聊剪辑！', style.punctuation)}</span>
           </div>
         </div>
         <label className="block">
@@ -403,7 +413,26 @@ function SubsPanel(props: { id: string; style: SubtitleStyle; st: TlState; frame
             </button>
           ))}
         </div>
+        <div className="flex gap-1">
+          <span className="text-mute mr-1 self-center">{t.punct}</span>
+          {(['keep', 'space', 'remove'] as const).map((p) => (
+            <button key={p} className={`btn btn-sm ${style.punctuation === p ? 'border-accent text-ink' : ''}`} onClick={() => set({ punctuation: p })}>
+              {t.puncts[p]}
+            </button>
+          ))}
+        </div>
       </div>
+
+      <details className="border-t border-line pt-3">
+        <summary className="label !mb-0 cursor-pointer">{t.batchReplace}</summary>
+        <div className="mt-2 space-y-2">
+          <ReplaceRows rows={repl} onChange={setRepl} />
+          <div className="text-[10px] text-faint">{zh.transcription.replacementsHint}</div>
+          <button className="btn btn-sm btn-primary" disabled={!repl.some((r) => r.from.trim())} onClick={() => void applyRepl(repl).then(props.onSaved)}>
+            {zh.transcription.applyNow}
+          </button>
+        </div>
+      </details>
 
       <div className="space-y-2 border-t border-line pt-3">
         <div className="flex items-center gap-1 flex-wrap">
@@ -478,13 +507,24 @@ function SubsPanel(props: { id: string; style: SubtitleStyle; st: TlState; frame
 }
 
 // ------------------------------------------------------------------ 素材箱: drag B-roll onto V2
-function BinPanel({ id, assets, frame, fps, duration, onOp }: { id: string; assets: Asset[]; frame: number; fps: number; duration: number; onOp: (op: TimelineOp) => Promise<void> }) {
-  const visuals = assets.filter((a) => ['broll', 'image', 'screenshot', 'generated'].includes(a.kind) && (a.probe.hasVideo || a.kind !== 'generated'));
+function BinPanel({ id, assets, jobs, locked, frame, fps, duration, onOp }: { id: string; assets: Asset[]; jobs?: JobRecord[]; locked: boolean; frame: number; fps: number; duration: number; onOp: (op: TimelineOp) => Promise<void> }) {
+  const visuals = assets.filter(isVisualAsset);
   const [pick, setPick] = useState<string | null>(null);
   const [len, setLen] = useState(3);
+  const [wizard, setWizard] = useState(false);
+  const del = useDeleteAsset(id);
   const still = (a: Asset) => ['image', 'screenshot'].includes(a.kind) || a.probe.duration < 0.3;
   return (
     <div className="space-y-3 text-xs">
+      <div className="flex items-center gap-2">
+        <button className="btn btn-sm btn-primary" onClick={() => setWizard(true)}>
+          {t.importVisuals}
+        </button>
+        <span className="flex-1" />
+        <AnalysisButton projectId={id} assets={visuals} jobs={jobs} />
+      </div>
+      <AutoBroll projectId={id} jobs={jobs} disabled={!visuals.length || locked} />
+      {wizard && <ImportWizard projectId={id} assets={assets} initial={[]} preferVisuals onClose={() => setWizard(false)} />}
       <div className="text-mute">{t.binHint}</div>
       {!visuals.length && (
         <div className="text-faint">
@@ -509,11 +549,17 @@ function BinPanel({ id, assets, frame, fps, duration, onOp }: { id: string; asse
             }}
             className={`border cursor-grab bg-panel2 ${pick === a.id ? 'border-accent' : 'border-line hover:border-mute'}`}
           >
-            <div className="aspect-video bg-black relative">
+            <div className="aspect-video bg-black relative group/bin">
               {a.posterPath && <img src={fileUrl(id, a.posterPath)} className="w-full h-full object-cover pointer-events-none" />}
               {!still(a) && <span className="absolute right-1 bottom-1 text-[10px] bg-black/70 px-1 tc">{formatTimecode(a.probe.duration)}</span>}
+              <DeleteButton className="absolute right-1 top-1 bg-black/60 opacity-0 group-hover/bin:opacity-100" onClick={() => void del(a)} />
             </div>
-            <div className="px-1.5 py-1 truncate text-[11px]">{a.originalName}</div>
+            <div className="px-1.5 py-1 space-y-0.5">
+              <div className="truncate text-[11px]" title={a.originalName}>
+                {a.originalName}
+              </div>
+              <AnalysisLine a={a} />
+            </div>
           </div>
         ))}
       </div>

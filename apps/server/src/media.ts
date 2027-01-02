@@ -94,10 +94,13 @@ export async function detectSilence(src: string, noiseDb = -35, minSec = 0.3): P
 }
 
 /** 16 kHz mono FLAC for speech-to-text (small, lossless). */
-export async function extractSpeechAudio(src: string, dest: string, range?: { start: number; end: number }, format: 'flac' | 'wav' | 'mp3' = 'flac'): Promise<void> {
+/** 16 kHz mono speech audio; `minSec` pads a very short piece with silence (some providers reject tiny files). */
+export async function extractSpeechAudio(src: string, dest: string, range?: { start: number; end: number }, format: 'flac' | 'wav' | 'mp3' = 'flac', minSec = 0): Promise<void> {
   const args = range ? ['-ss', String(range.start), '-to', String(range.end), '-i', src] : ['-i', src];
   const codec = format === 'wav' ? ['-c:a', 'pcm_s16le', '-f', 'wav'] : format === 'mp3' ? ['-c:a', 'libmp3lame', '-b:a', '64k'] : ['-c:a', 'flac'];
-  await ffmpeg([...args, '-vn', '-ac', '1', '-ar', '16000', ...codec, '-y', dest]);
+  const pad = minSec > 0 ? ['-af', `apad=whole_dur=${minSec}`] : [];
+  // -map_metadata -1 / -bitexact: a plain RIFF header without a LIST chunk (strict parsers choke on it)
+  await ffmpeg([...args, '-vn', '-ac', '1', '-ar', '16000', ...pad, '-map_metadata', '-1', '-bitexact', ...codec, '-y', dest]);
 }
 
 export interface ExportClip {

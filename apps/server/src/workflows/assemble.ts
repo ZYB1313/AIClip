@@ -80,7 +80,7 @@ export async function assemble(s: Services, h: ProjectHandle, o: AssembleOptions
   // subtitles
   const captions = readJsonIf(join(h.root, FILES.captions), CaptionsFileSchema)?.captions ?? [];
   const srtName = `${o.outName}.srt`;
-  writeFileSync(join(outDir, srtName), toSrt(captions, tl.fps), 'utf8');
+  writeFileSync(join(outDir, srtName), toSrt(captions, tl.fps, s.projects.read(h).subtitleStyle.punctuation), 'utf8');
   if (o.burnSubtitles && captions.length) {
     vf.push(`${v}${subtitlesFilter(srtName, s.projects.read(h).subtitleStyle, loadSettings().defaults.subtitleFont)}[vout]`);
   } else vf.push(`${v}null[vout]`);

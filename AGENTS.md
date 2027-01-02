@@ -9,7 +9,7 @@
 
 - Spec: [`docs/plan/aiclip-plan-en.md`](docs/plan/aiclip-plan-en.md). Read the relevant sections before working on a slice.
 - Pre-work review, open decisions and slice breakdown: [`docs/PREFLIGHT.md`](docs/PREFLIGHT.md). Its Decisions log overrides the plan where they differ.
-- Current stage: **slices 1–7 built and accepted**, plus voice-over work (GLM-ASR, AI voice-over, arranged rough cut, `pnpm accept:voice`), the post-production workspace (import wizard, manual timeline editing, program monitor, subtitle style, effect previews; `pnpm accept:post`) and signed online updates from GitHub Releases (see `docs/ACCEPTANCE.md`, `docs/DESKTOP.md`). Desktop shell compiles with a D:-only toolchain (`pnpm build:desktop`, `docs/DESKTOP.md`); open: clean-VM installer test and real AI providers (dev uses labelled mocks).
+- Current stage: **slices 1–7 built and accepted**, plus voice-over work (GLM-ASR, AI voice-over, arranged rough cut, `pnpm accept:voice`), the post-production workspace (import wizard, manual timeline editing, program monitor, subtitle style, effect previews; `pnpm accept:post`), voice-over + footage auto B-roll with transcription hot words / batch replacement and material deletion (`pnpm accept:broll`) and signed online updates from GitHub Releases (see `docs/ACCEPTANCE.md`, `docs/DESKTOP.md`). Desktop shell compiles with a D:-only toolchain (`pnpm build:desktop`, `docs/DESKTOP.md`); open: clean-VM installer test and real AI providers (dev uses labelled mocks).
 
 ## Hard Constraints (from plan §9.3)
 

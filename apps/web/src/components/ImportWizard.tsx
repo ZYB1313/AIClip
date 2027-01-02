@@ -43,7 +43,7 @@ const typeOf = (f: File): MediaType => {
 };
 
 /** First guess from name, type and length; re-run when durations arrive, only for rows the user has not touched. */
-function guess(list: Staged[], hasVoice: boolean): Staged[] {
+function guess(list: Staged[], hasVoice: boolean, preferVisuals = false): Staged[] {
   const videos = list.filter((x) => x.type === 'video' && !/参考|ref|reference/i.test(x.file.name) && !/b-?roll|空镜|录屏|screen|素材/i.test(x.file.name));
   const longest = Math.max(0, ...videos.map((v) => v.duration ?? 0));
   return list.map((x) => {
@@ -52,9 +52,11 @@ function guess(list: Staged[], hasVoice: boolean): Staged[] {
     let role: Role;
     if (x.type === 'text') role = 'script';
     else if (x.type === 'image') role = /截图|screenshot|屏幕|snip/i.test(n) ? 'screenshot' : /参考|ref/i.test(n) ? 'ref' : 'image';
+    else if (x.type === 'audio' && preferVisuals) role = /sfx|音效|whoosh|swoosh|ding|click/i.test(n) ? 'sfx' : 'bgm';
     else if (x.type === 'audio') role = /bgm|music|音乐|配乐|伴奏|背景/i.test(n) ? 'bgm' : /sfx|音效|whoosh|swoosh|ding|click/i.test(n) ? 'sfx' : 'voiceover';
     else if (x.type === 'video') {
-      if (/参考|ref|reference/i.test(n)) role = 'ref';
+      if (preferVisuals) role = /参考|ref|reference/i.test(n) ? 'ref' : 'broll';
+      else if (/参考|ref|reference/i.test(n)) role = 'ref';
       else if (/b-?roll|空镜|录屏|screen|素材/i.test(n)) role = 'broll';
       else if (/口播|录制|talk|aroll|a-roll|主讲/i.test(n)) role = 'aroll-video';
       else {
@@ -79,7 +81,8 @@ function Thumb({ s, big = false }: { s: Staged; big?: boolean }) {
  * Import wizard: files are staged first, each gets a role ("what is this?") and a place in the order, then
  * everything goes up in one request (kind before each file), voice recordings are put in the chosen order.
  */
-export function ImportWizard({ projectId, assets, initial, onClose }: { projectId: string; assets: Asset[]; initial: File[]; onClose: () => void }) {
+/** preferVisuals: opened from the editing bin after the rough cut, so videos are B-roll unless told otherwise */
+export function ImportWizard({ projectId, assets, initial, onClose, preferVisuals = false }: { projectId: string; assets: Asset[]; initial: File[]; onClose: () => void; preferVisuals?: boolean }) {
   const qc = useQueryClient();
   const notify = useUi((s) => s.notify);
   const hasVoice = assets.some((a) => a.kind === 'aroll');
@@ -94,14 +97,14 @@ export function ImportWizard({ projectId, assets, initial, onClose }: { projectI
     const fresh: Staged[] = files
       .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true }))
       .map((file) => ({ key: `${file.name}_${file.size}_${Math.random().toString(36).slice(2, 7)}`, file, type: typeOf(file), url: URL.createObjectURL(file), role: 'broll' as Role, auto: true }));
-    setItems((cur) => guess([...cur, ...fresh], hasVoice));
+    setItems((cur) => guess([...cur, ...fresh], hasVoice, preferVisuals));
     if (fresh[0]) setSel((s) => s ?? fresh[0].key);
     // read durations in the browser so the guess can tell a long talking head from a short cutaway
     for (const f of fresh) {
       if (f.type !== 'video' && f.type !== 'audio') continue;
       const el = document.createElement(f.type);
       el.preload = 'metadata';
-      el.onloadedmetadata = () => setItems((cur) => guess(cur.map((x) => (x.key === f.key ? { ...x, duration: el.duration } : x)), hasVoice));
+      el.onloadedmetadata = () => setItems((cur) => guess(cur.map((x) => (x.key === f.key ? { ...x, duration: el.duration } : x)), hasVoice, preferVisuals));
       el.src = f.url;
     }
   };

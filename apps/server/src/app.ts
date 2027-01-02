@@ -54,7 +54,11 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<App> {
   });
 
   app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
-    if (err instanceof ZodError) return reply.code(400).send({ error: 'invalid input', issues: err.issues });
+    if (err instanceof ZodError) {
+      // say which field was wrong: a bare "invalid input" in the UI tells the user nothing
+      const detail = err.issues.slice(0, 4).map((i) => `${i.path.join('.') || '(请求体)'}：${i.message}`).join('；');
+      return reply.code(400).send({ error: `请求参数不正确（${detail}）`, issues: err.issues });
+    }
     const code = err.statusCode && err.statusCode >= 400 ? err.statusCode : 500;
     if (code >= 500) app.log.error(err);
     return reply.code(code).send({ error: err.message });

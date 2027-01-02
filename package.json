@@ -25,6 +25,7 @@
     "accept:motion": "tsx scripts/accept/motion.ts",
     "accept:voice": "tsx scripts/accept/voice.ts",
     "accept:post": "tsx scripts/accept/post.ts",
+    "accept:broll": "tsx scripts/accept/broll.ts",
     "build:desktop": "node scripts/build-desktop.mjs"
   },
   "devDependencies": {

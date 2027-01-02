@@ -3,7 +3,7 @@ import { chmodSync, copyFileSync, cpSync, createWriteStream, existsSync, mkdirSy
 import { basename, extname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { Readable } from 'node:stream';
-import { ASPECTS, AssetsFileSchema, DIRS, FILES, PROJECT_TREE, ProjectSchema, type Asset, type AssetKind, type AssetsFile, type Project } from '@aiclip/core';
+import { ASPECTS, AssetsFileSchema, DIRS, FILES, PROJECT_TREE, ProjectSchema, TRASH_DIR, type Asset, type AssetKind, type AssetsFile, type Project } from '@aiclip/core';
 import { seedDir } from './env';
 import { hashFile, newId, nowIso, projectPath, readJson, toRel, writeFileAtomic, writeJsonVersioned } from './fsutil';
 import { probe } from './media';
@@ -177,6 +177,40 @@ export class ProjectService {
     if (!a) throw new Error(`asset not found: ${id}`);
     patch(a);
     this.saveAssets(h, file);
+  }
+
+  /**
+   * Take an asset out of the project. The stored copy is moved to the project's recycle folder (with a
+   * small record of what it was), never deleted; derived files (proxy, poster, strip, peaks) are removed
+   * because ingest can rebuild them. Callers check first that no timeline, shot or music cue uses it.
+   */
+  removeAsset(h: ProjectHandle, id: string): { asset: Asset; trashedTo: string | null } {
+    const file = this.assets(h);
+    const asset = file.assets.find((x) => x.id === id);
+    if (!asset) throw Object.assign(new Error(`素材不存在：${id}`), { statusCode: 404 });
+    let trashedTo: string | null = null;
+    const src = this.abs(h, asset.path);
+    // another asset entry may share the stored file (same content imported under two roles)
+    const shared = file.assets.some((x) => x.id !== id && x.path === asset.path);
+    if (existsSync(src) && !shared) {
+      const dir = join(h.root, TRASH_DIR);
+      mkdirSync(dir, { recursive: true });
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const dest = join(dir, `${stamp}_${basename(asset.path)}`);
+      chmodSync(src, 0o644);
+      renameSync(src, dest);
+      chmodSync(dest, 0o444);
+      writeFileSync(`${dest}.asset.json`, JSON.stringify({ deletedAt: nowIso(), asset }, null, 2));
+      trashedTo = toRel(h.root, dest);
+    }
+    for (const rel of [asset.proxyPath, asset.posterPath, asset.filmstripPath, asset.peaksPath]) {
+      if (!rel || file.assets.some((x) => x.id !== id && [x.proxyPath, x.posterPath, x.filmstripPath, x.peaksPath].includes(rel))) continue;
+      const p = this.abs(h, rel);
+      if (existsSync(p)) unlinkSync(p);
+    }
+    file.assets = file.assets.filter((x) => x.id !== id);
+    this.saveAssets(h, file);
+    return { asset, trashedTo };
   }
 
   static folderFor(kind: AssetKind, ext: string): string {

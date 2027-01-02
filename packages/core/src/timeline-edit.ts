@@ -30,6 +30,9 @@ export const TimelineOpSchema = z.discriminatedUnion('op', [
     endFrame: z.number().int(),
     effectId: z.string().default('broll-full'),
     params: z.record(z.string(), z.unknown()).default({}),
+    /** shown on the shot; AUTO_BROLL_NOTE marks shots the auto B-roll job may replace */
+    note: z.string().optional(),
+    intentNote: z.string().optional(),
   }),
   z.object({ op: z.literal('captionEdit'), id: z.string(), text: z.string().optional(), startFrame: z.number().int().optional(), endFrame: z.number().int().optional() }),
   z.object({ op: z.literal('captionSplit'), id: z.string(), frame: z.number().int() }),
@@ -173,7 +176,10 @@ export function tidyCaptions(list: Caption[]): Caption[] {
   return s.filter((c) => c.endFrame > c.startFrame);
 }
 
-const isSpeaker = (s: Shot) => s.visualType === 'speaker' && !s.effectId && !s.customComponent;
+/** notes of a shot placed by the auto B-roll job (配音自动配画面); such shots may be re-matched */
+export const AUTO_BROLL_NOTE = '按口播自动配的画面';
+
+export const isSpeakerShot = (s: Shot) => s.visualType === 'speaker' && !s.effectId && !s.customComponent;
 
 /** Shots tile [0, duration): sort, close gaps, drop empty ones. */
 function retile(shots: Shot[], duration: number): Shot[] {
@@ -195,7 +201,7 @@ function markChanged(before: Shot[], after: Shot[]) {
     if (!moved) continue;
     const lenChanged = o.endFrame - o.startFrame !== s.endFrame - s.startFrame;
     if (o.locked && lenChanged) throw new EditError(`镜头 ${s.id} 已锁定，这次修改会改变它的长度。先在动画面板解锁它。`);
-    if (lenChanged && !isSpeaker(s) && s.status !== 'planned' && s.status !== 'draft') s.status = 'planned';
+    if (lenChanged && !isSpeakerShot(s) && s.status !== 'planned' && s.status !== 'draft') s.status = 'planned';
   }
   for (const o of before) if (o.locked && !after.some((x) => x.id === o.id)) throw new EditError(`镜头 ${o.id} 已锁定，这次修改会删掉它。先解锁。`);
 }
@@ -286,11 +292,11 @@ function splitShotAt(shots: Shot[], frame: number): Shot | null {
     right.layout = 'overlay';
     right.params = {};
   }
-  if (!isSpeaker(right)) right.status = 'planned';
+  if (!isSpeakerShot(right)) right.status = 'planned';
   right.transitionIn = { type: 'cut', durationFrames: 0 };
   s.transitionOut = { type: 'cut', durationFrames: 0 };
   s.endFrame = frame;
-  if (!isSpeaker(s)) s.status = 'planned';
+  if (!isSpeakerShot(s)) s.status = 'planned';
   shots.push(right);
   shots.sort((a, b) => a.startFrame - b.startFrame);
   return right;
@@ -300,7 +306,7 @@ function mergeSpeakers(shots: Shot[]): Shot[] {
   const out: Shot[] = [];
   for (const s of shots.sort((a, b) => a.startFrame - b.startFrame)) {
     const last = out[out.length - 1];
-    if (last && isSpeaker(last) && isSpeaker(s) && !last.locked && !s.locked) {
+    if (last && isSpeakerShot(last) && isSpeakerShot(s) && !last.locked && !s.locked) {
       last.endFrame = s.endFrame;
       last.text = [last.text, s.text].filter(Boolean).join('');
     } else out.push(s);
@@ -426,7 +432,8 @@ export function applyTimelineOp(input: EditState, rawOp: TimelineOp, ctx: EditCo
         effectId: op.effectId,
         params: { media: op.assetId, ...op.params },
         assetIds: [op.assetId],
-        notes: '手动放到时间线上',
+        intentNote: op.intentNote ?? '',
+        notes: op.note ?? '手动放到时间线上',
       };
       shots.push(shot);
     }
