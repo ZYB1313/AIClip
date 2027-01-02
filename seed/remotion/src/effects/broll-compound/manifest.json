@@ -1,0 +1,41 @@
+{
+  "id": "broll-compound",
+  "name": "复合片段",
+  "englishName": "Compound clip",
+  "category": "画面与素材",
+  "entry": "BrollCompound.tsx",
+  "exportName": "BrollCompound",
+  "layouts": ["fullframe"],
+  "useCases": ["手动从长素材里剪几段拼起来补空缺", "一句口播配多段画面"],
+  "intents": ["space", "belief", "continue"],
+  "defaultDurationSec": 4,
+  "paramsSchema": {
+    "pieces": { "type": "clips", "label": "片段（在复合片段剪辑器里编辑）", "description": "按顺序播放的素材片段：素材、入点、出点（秒）" },
+    "fit": {
+      "type": "enum",
+      "label": "填充",
+      "description": "",
+      "options": [
+        { "value": "cover", "label": "铺满（裁边）" },
+        { "value": "contain", "label": "完整显示（留黑边）" }
+      ],
+      "default": "cover"
+    },
+    "move": {
+      "type": "enum",
+      "label": "图片运镜",
+      "description": "只作用于图片片段",
+      "options": [
+        { "value": "none", "label": "不动" },
+        { "value": "push-in", "label": "缓推" }
+      ],
+      "default": "none"
+    }
+  },
+  "prompt": "把几段素材按顺序剪在一起，铺满画面，口播声音继续；用在自动配画面找不到合适画面、需要人工拼接的地方。",
+  "presets": [],
+  "engine": "remotion",
+  "source": "internal",
+  "license": "internal",
+  "status": "library"
+}

@@ -1,7 +1,7 @@
 import { AnthropicLlm } from './anthropic';
-import { MockLlm, MockStt, MockTts } from './mock';
-import { GlmAsrStt, OpenAiCompatibleLlm, OpenAiCompatibleStt, OpenAiCompatibleTts } from './openai';
-import { sttDialectOf, type LlmProvider, type ProviderConfig, type SttProvider, type TaskRoute, type TtsProvider } from './types';
+import { MockEmbed, MockLlm, MockStt, MockTts } from './mock';
+import { GlmAsrStt, OpenAiCompatibleEmbed, OpenAiCompatibleLlm, OpenAiCompatibleStt, OpenAiCompatibleTts } from './openai';
+import { sttDialectOf, type EmbedProvider, type LlmProvider, type ProviderConfig, type SttProvider, type TaskRoute, type TtsProvider } from './types';
 
 export interface AiSettings {
   providers: ProviderConfig[];
@@ -11,7 +11,7 @@ export interface AiSettings {
 
 export const DEFAULT_AI_SETTINGS: AiSettings = {
   providers: [{ id: 'mock', kind: 'mock', label: '模拟服务（开发用）', models: { llm: 'rules-v1', vlm: 'rules-v1', stt: 'placeholder' } }],
-  routes: { stt: 'mock', tts: 'mock', 'llm.plan': 'mock', 'llm.bulk': 'mock', vlm: 'mock' },
+  routes: { stt: 'mock', tts: 'mock', 'llm.plan': 'mock', 'llm.bulk': 'mock', vlm: 'mock', embed: 'mock' },
 };
 
 export type SecretLookup = (providerId: string) => Promise<string | null>;
@@ -39,7 +39,14 @@ export class AiGateway {
     return new OpenAiCompatibleTts(cfg, await this.key(cfg), cfg.models.tts ?? '', cfg.ttsVoice ?? '');
   }
 
-  async llm(route: Exclude<TaskRoute, 'stt' | 'tts'>): Promise<LlmProvider> {
+  async embed(): Promise<EmbedProvider> {
+    const cfg = this.config('embed');
+    if (!cfg || cfg.kind === 'mock') return new MockEmbed();
+    if (cfg.kind !== 'openai-compatible') throw new Error(`provider ${cfg.id} (${cfg.kind}) has no embeddings endpoint`);
+    return new OpenAiCompatibleEmbed(cfg, await this.key(cfg), cfg.models.embed ?? '');
+  }
+
+  async llm(route: Exclude<TaskRoute, 'stt' | 'tts' | 'embed'>): Promise<LlmProvider> {
     const cfg = this.config(route);
     if (!cfg || cfg.kind === 'mock') return new MockLlm(route === 'vlm' ? 'vision-rules-v1' : 'rules-v1');
     const model = (route === 'vlm' ? cfg.models.vlm : cfg.models.llm) ?? '';

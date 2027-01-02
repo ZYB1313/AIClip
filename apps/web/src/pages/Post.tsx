@@ -7,6 +7,8 @@ import { api, fileUrl, isActive, latestJob, useProject, useProjectEvents } from 
 import { DeleteButton, useDeleteAsset } from '../components/AssetActions';
 import { AnalysisButton, AnalysisLine, AssetPrefToggles, AutoBroll } from '../components/Footage';
 import { SourceMonitor } from '../components/post/SourceMonitor';
+import { CompoundMonitor, CompoundTimeline, insertAt, pieceKey, totalFrames, type CompoundDraft, type Piece, type VoiceRef } from '../components/post/CompoundEditor';
+import { useClipboard } from '../components/post/clipboard';
 import { FontPicker } from '../components/FontPicker';
 import { ImportWizard } from '../components/ImportWizard';
 import { ReplaceRows, useApplyReplacements } from '../components/TranscriptionSettings';
@@ -17,6 +19,7 @@ import { ASSET_MIME, selIds, TimelineEditor, type AssetDrag, type Sel, type TlSt
 import { zh } from '../i18n/zh';
 import { ask, useUi } from '../store';
 import { defaultsOf, Dictionary, Inspector, MusicBar } from './Director';
+import { Icon } from '../components/Icon';
 
 const t = zh.post;
 type Panel = 'motion' | 'fx' | 'subs' | 'bin';
@@ -65,18 +68,46 @@ export function Post() {
     setFrame(f);
     player.current?.seekTo(f);
   }, []);
-  const onOp = async (op: TimelineOp) => {
+  const onOp = async (op: TimelineOp): Promise<boolean> => {
     setBusy(true);
     try {
       const r = await api<TlState & { label: string }>('POST', `/api/projects/${id}/timeline/edit`, { op });
       qc.setQueryData(tlKey, r);
       refresh();
+      return true;
     } catch (e) {
       notify((e as Error).message, 'error');
+      return false;
     } finally {
       setBusy(false);
     }
   };
+
+  // ---- 复合片段: a nested timeline for one gap of V2, edited in the monitor and the track area
+  const [cmp, setCmpRaw] = useState<CompoundDraft | null>(() => {
+    try {
+      const raw = localStorage.getItem(`aiclip.compound.${id}`);
+      return raw ? (JSON.parse(raw) as CompoundDraft) : null;
+    } catch {
+      return null;
+    }
+  });
+  const setCmp = (d: CompoundDraft | null) => {
+    setCmpRaw(d);
+    try {
+      if (d) localStorage.setItem(`aiclip.compound.${id}`, JSON.stringify({ ...d, past: d.past.slice(-30), future: d.future.slice(0, 30) }));
+      else localStorage.removeItem(`aiclip.compound.${id}`);
+    } catch {
+      /* storage unavailable: the draft lives only in this page */
+    }
+  };
+  const cplayer = useRef<PlayerRef>(null);
+  const [cframe, setCframe] = useState(0);
+  const [cplaying, setCplaying] = useState(false);
+  const cseek = useCallback((f: number) => {
+    setCframe(f);
+    cplayer.current?.seekTo(f);
+  }, []);
   const history = async (kind: 'undo' | 'redo') => {
     try {
       const r = await api<TlState & { label: string }>('POST', `/api/projects/${id}/timeline/${kind}`);
@@ -119,6 +150,80 @@ export function Post() {
   const jMusic = latestJob(proj?.jobs, 'music_plan');
   const jPreview = latestJob(proj?.jobs, 'preview_assemble');
   const assets = proj?.assets ?? [];
+
+  const fpsOf = st?.timeline.fps ?? 30;
+  /** what a shot already shows, as compound pieces (to refine it instead of starting over) */
+  const piecesOfShot = (x: Shot): Piece[] => {
+    if (x.effectId === 'broll-compound' && Array.isArray(x.params.pieces))
+      return (x.params.pieces as { media: string; in: number; out: number; fit?: 'cover' | 'contain' }[]).map((p) => ({ key: pieceKey(), media: p.media, in: Number(p.in) || 0, out: Number(p.out) || 0, fit: p.fit }));
+    const media = x.params.media;
+    if (typeof media !== 'string') return [];
+    const a = assets.find((y) => y.id === media);
+    const len = (x.endFrame - x.startFrame) / fpsOf;
+    const still = !a || ['image', 'screenshot'].includes(a.kind) || !a.probe.hasVideo || a.probe.duration < 0.3;
+    const from = still ? 0 : Number(x.params.mediaStart ?? 0) || 0;
+    return [{ key: pieceKey(), media, in: from, out: Math.round((still ? len : Math.min(a!.probe.duration, from + len)) * 100) / 100, fit: x.params.fit === 'contain' ? 'contain' : undefined }];
+  };
+  const openCompound = (ids: string[]) => {
+    const all = [...(st?.shotPlan?.shots ?? [])].sort((a, b) => a.startFrame - b.startFrame);
+    const list = all.filter((x) => ids.includes(x.id));
+    if (!list.length) return;
+    // slivers (under 8 frames) next to the slot join it, so no 1-frame gap is left behind
+    const SLIVER = 8;
+    for (let i = all.indexOf(list[0]) - 1; i >= 0 && all[i].endFrame - all[i].startFrame < SLIVER && !all[i].locked && all[i].endFrame === list[0].startFrame; i--) list.unshift(all[i]);
+    for (let i = all.indexOf(list[list.length - 1]) + 1; i < all.length && all[i].endFrame - all[i].startFrame < SLIVER && !all[i].locked && all[i].startFrame === list[list.length - 1].endFrame; i++) list.push(all[i]);
+    if (list.some((x, i) => i > 0 && list[i - 1].endFrame !== x.startFrame)) return notify(t.compound.notContiguous, 'error');
+    if (list.some((x) => x.locked)) return notify(t.compound.lockedSlot, 'error');
+    setCmp({ slot: { startFrame: list[0].startFrame, endFrame: list[list.length - 1].endFrame, shotIds: list.map((x) => x.id) }, pieces: list.filter((x) => x.endFrame - x.startFrame >= SLIVER).flatMap(piecesOfShot), past: [], future: [], sel: [] });
+    cseek(0);
+    if (panel !== 'bin') navigate(`/p/${id}/edit/bin`);
+  };
+  const cancelCompound = async () => {
+    if (cmp && cmp.past.length && !(await ask(t.compound.discard, { ok: t.compound.discardOk, danger: true }))) return;
+    setCmp(null);
+  };
+  const commitCompound = async () => {
+    if (!cmp || !cmp.pieces.length) return;
+    const slotLen = cmp.slot.endFrame - cmp.slot.startFrame;
+    const total = totalFrames(cmp.pieces, fpsOf);
+    const d = (Math.abs(total - slotLen) / fpsOf).toFixed(2);
+    if (total < slotLen - 7 && !(await ask(t.compound.confirmShort(`${d}s`), { ok: t.compound.commit }))) return;
+    if (total > slotLen + 1 && !(await ask(t.compound.confirmOver(`${d}s`), { ok: t.compound.commit }))) return;
+    const ok = await onOp({
+      op: 'placeMedia',
+      assetId: cmp.pieces[0].media,
+      startFrame: cmp.slot.startFrame,
+      // under 8 frames short: the last piece holds to the end instead of leaving a sliver
+      endFrame: slotLen - total < 8 ? cmp.slot.endFrame : cmp.slot.startFrame + total,
+      effectId: 'broll-compound',
+      params: { pieces: cmp.pieces.map((p) => ({ media: p.media, in: p.in, out: p.out, ...(p.fit ? { fit: p.fit } : {}) })), fit: 'cover', move: 'none' },
+      note: '手动复合片段',
+      intentNote: `复合片段：${cmp.pieces.length} 段素材`,
+    });
+    if (!ok) return;
+    setCmp(null);
+    notify(t.compound.filled);
+    seek(cmp.slot.startFrame);
+  };
+  const addPiece = (p: Omit<Piece, 'key'>) => {
+    if (!cmp) return;
+    const { draft, end } = insertAt(cmp, [{ ...p, key: pieceKey() }], cframe, fpsOf);
+    setCmp(draft);
+    cseek(end);
+  };
+  const cmpCaptions = cmp && st ? st.captions.filter((c) => c.endFrame > cmp.slot.startFrame && c.startFrame < cmp.slot.endFrame).map((c) => ({ id: c.id, text: c.text, startFrame: Math.max(0, c.startFrame - cmp.slot.startFrame), endFrame: Math.min(cmp.slot.endFrame, c.endFrame) - cmp.slot.startFrame })) : [];
+  const cmpVoice: VoiceRef[] =
+    cmp && st
+      ? (st.timeline.tracks.find((x) => x.id === 'a_roll')?.clips ?? []).flatMap((c) => {
+          const a = Math.max(cmp.slot.startFrame, c.tlStartFrame);
+          const b = Math.min(cmp.slot.endFrame, c.tlEndFrame);
+          const peaks = assets.find((x) => x.id === c.assetId)?.peaksPath;
+          if (b <= a || !peaks) return [];
+          const s0 = (c.srcInFrame + (a - c.tlStartFrame)) / fpsOf;
+          return [{ peaksPath: peaks, from: a - cmp.slot.startFrame, to: b - cmp.slot.startFrame, srcA: s0, srcB: s0 + (b - a) / fpsOf }];
+        })
+      : [];
+  const cmpGapLeft = cmp ? Math.max(0, (cmp.slot.endFrame - cmp.slot.startFrame - totalFrames(cmp.pieces, fpsOf)) / fpsOf) : 0;
 
   const select = (s: Sel) => {
     setSel(s);
@@ -179,7 +284,7 @@ export function Post() {
                   </button>
                 ))}
               </div>
-              {sub === 'inspector' && shot && isAutoBroll(shot) && <AutoShotBar shot={shot} fps={fps} onCall={call} onHand={() => navigate(`/p/${id}/edit/bin`)} />}
+              {sub === 'inspector' && shot && isAutoBroll(shot) && <AutoShotBar shot={shot} fps={fps} onCall={call} onHand={() => openCompound([shot.id])} />}
               {sub === 'inspector' &&
                 (shot ? (
                   <Inspector id={id} shot={shot} effects={dir?.effects ?? []} fps={fps} locked={project.gates.storyboardLocked} onCall={call} busy={isActive(jShot)} assets={assets} />
@@ -220,6 +325,9 @@ export function Post() {
                 setSel({ track: 'v2', id: sh.id });
                 seek(sh.startFrame);
               }}
+              onCompound={(sh) => openCompound([sh.id])}
+              onAddPiece={cmp ? addPiece : undefined}
+              gapLeft={cmpGapLeft}
             />
           )}
         </div>
@@ -228,10 +336,10 @@ export function Post() {
       {/* monitor */}
       <section className="panel flex flex-col min-h-0">
         <div className="px-3 h-9 flex items-center gap-2 border-b border-line shrink-0">
-          <span className="h-title">{t.monitor}</span>
-          <span className="text-[10px] text-faint truncate">{t.live}</span>
+          <span className="h-title">{cmp ? t.compoundMonitor : t.monitor}</span>
+          <span className="text-[10px] text-faint truncate">{cmp ? t.compoundLive : t.live}</span>
           <span className="flex-1" />
-          <span className="tc text-xs text-ink">{formatTimecode(frame / fps, 2)}</span>
+          <span className="tc text-xs text-ink">{formatTimecode((cmp ? cframe : frame) / fps, 2)}</span>
           <button className="btn btn-sm btn-accent" disabled={isActive(jPreview)} onClick={() => void call('POST', '/previews', {}).then((ok) => ok && navigate(`/p/${id}/review`))}>
             {t.renderReview}
           </button>
@@ -239,7 +347,11 @@ export function Post() {
         <div className="flex-1 min-h-0 min-w-0 bg-black grid place-items-center p-1 overflow-hidden">
           {program ? (
             <div className="w-full h-full min-w-0 min-h-0">
-              <ProgramMonitor ref={player} data={program} onFrame={setFrame} onPlaying={setPlaying} />
+              {cmp ? (
+                <CompoundMonitor ref={cplayer} projectId={id} program={program} draft={cmp} assets={assets} onFrame={setCframe} onPlaying={setCplaying} />
+              ) : (
+                <ProgramMonitor ref={player} data={program} onFrame={setFrame} onPlaying={setPlaying} />
+              )}
             </div>
           ) : (
             <span className="text-mute text-xs">{zh.common.loading}</span>
@@ -250,7 +362,26 @@ export function Post() {
 
       {/* timeline */}
       <section className="panel col-span-2 min-h-0 overflow-hidden">
-        {st ? (
+        {st && cmp ? (
+          <CompoundTimeline
+            projectId={id}
+            draft={cmp}
+            onChange={setCmp}
+            assets={assets}
+            fps={fps}
+            frame={cframe}
+            playing={cplaying}
+            onSeek={cseek}
+            onTogglePlay={() => (cplayer.current?.isPlaying() ? cplayer.current.pause() : cplayer.current?.play())}
+            captions={cmpCaptions}
+            voice={cmpVoice}
+            onCancel={() => void cancelCompound()}
+            onCommit={() => void commitCompound()}
+            onNotify={(m) => notify(m)}
+            clipboard={{ get: () => useClipboard.getState().pieces, set: (p) => useClipboard.getState().setPieces(p) }}
+            busy={busy}
+          />
+        ) : st ? (
           <TimelineEditor
             projectId={id}
             st={st}
@@ -265,6 +396,8 @@ export function Post() {
             onOp={onOp}
             onUndo={() => void history('undo')}
             onRedo={() => void history('redo')}
+            onCompound={openCompound}
+            onNotify={(m) => notify(m)}
             busy={busy}
           />
         ) : (
@@ -352,7 +485,7 @@ function FxPanel({ shot, shots, fps, locked, onCall }: { shot: Shot | null; shot
 }
 
 // ------------------------------------------------------------------ 字幕: style + caption list
-function SubsPanel(props: { id: string; style: SubtitleStyle; st: TlState; frame: number; sel: Sel; onSelect: (s: Sel) => void; onSeek: (f: number) => void; onOp: (op: TimelineOp) => Promise<void>; defaultFont: string; onSaved: () => void }) {
+function SubsPanel(props: { id: string; style: SubtitleStyle; st: TlState; frame: number; sel: Sel; onSelect: (s: Sel) => void; onSeek: (f: number) => void; onOp: (op: TimelineOp) => Promise<unknown>; defaultFont: string; onSaved: () => void }) {
   const { st, frame, onOp } = props;
   const qc = useQueryClient();
   const notify = useUi((s) => s.notify);
@@ -487,10 +620,10 @@ function SubsPanel(props: { id: string; style: SubtitleStyle; st: TlState; frame
                   </button>
                   <span className="flex-1" />
                   <button className="hover:text-ink" disabled={i === st.captions.length - 1} onClick={() => void onOp({ op: 'captionMerge', id: c.id })} title={t.subsMerge}>
-                    ⤓ {t.subsMerge}
+                    <Icon name="merge" size={11} /> {t.subsMerge}
                   </button>
                   <button className="hover:text-danger" onClick={() => void onOp({ op: 'captionDelete', id: c.id })}>
-                    ✕
+                    <Icon name="close" size={11} />
                   </button>
                 </div>
                 {editing === c.id ? (
@@ -537,7 +670,7 @@ function AutoShotBar({ shot, fps, onCall, onHand }: { shot: Shot; fps: number; o
     <div className={`border p-2 space-y-1.5 text-[11px] ${hand ? 'border-warn' : 'border-line'} bg-panel2`}>
       <div className="flex items-center gap-2">
         <span className="chip">{t.autoShot}</span>
-        {hand && <span className="chip text-warn">⚠ {t.needsHand}</span>}
+        {hand && <span className="chip text-warn"><Icon name="warn" size={11} /> {t.needsHand}</span>}
         {conf && (
           <span className={`tc ${Number(conf) < 35 ? 'text-warn' : Number(conf) >= 70 ? 'text-ok' : 'text-mute'}`}>
             {t.confidence} {conf}%
@@ -579,12 +712,16 @@ function BinPanel(props: {
   frame: number;
   fps: number;
   duration: number;
-  onOp: (op: TimelineOp) => Promise<void>;
+  onOp: (op: TimelineOp) => Promise<unknown>;
   prefs?: Project['brollPrefs'];
   target: Shot | null;
   shots: Shot[];
   voiceOnly: boolean;
   onPick: (s: Shot) => void;
+  onCompound: (s: Shot) => void;
+  /** set while the compound editor is open: the source monitor adds pieces to it */
+  onAddPiece?: (p: { media: string; in: number; out: number; fit?: 'cover' | 'contain' }) => void;
+  gapLeft: number;
 }) {
   const { id, assets, jobs, locked, frame, fps, duration, onOp } = props;
   const visuals = assets.filter(isVisualAsset);
@@ -613,17 +750,23 @@ function BinPanel(props: {
           <div className="mt-1 space-y-0.5 max-h-32 overflow-auto">
             {!handSlots.length && <div className="text-faint text-[10px]">{t.handListEmpty}</div>}
             {handSlots.map((s) => (
-              <button key={s.id} className={`block w-full text-left truncate px-1 py-0.5 border ${props.target?.id === s.id ? 'border-accent text-ink' : 'border-transparent text-mute hover:text-ink'}`} onClick={() => props.onPick(s)} title={s.intentNote}>
-                <span className="tc text-faint mr-1">{formatTimecode(s.startFrame / fps)}</span>
-                <span className="text-warn mr-1">{needsHand(s) ? t.needsHand : t.gap}</span>
-                {s.text}
-              </button>
+              <div key={s.id} className={`flex items-center gap-1 px-1 py-0.5 border ${props.target?.id === s.id ? 'border-accent text-ink' : 'border-transparent text-mute hover:text-ink'}`}>
+                <button className="flex-1 min-w-0 text-left truncate" onClick={() => props.onPick(s)} title={s.intentNote}>
+                  <span className="tc text-faint mr-1">{formatTimecode(s.startFrame / fps)}</span>
+                  <span className="text-warn mr-1">{needsHand(s) ? t.needsHand : t.gap}</span>
+                  <span className="tc text-faint mr-1">{((s.endFrame - s.startFrame) / fps).toFixed(1)}s</span>
+                  {s.text}
+                </button>
+                <button className="text-[10px] px-1 border border-line hover:border-accent hover:text-ink shrink-0" onClick={() => props.onCompound(s)} title={t.openCompoundHint}>
+                  <Icon name="compound" size={11} /> {t.openCompound}
+                </button>
+              </div>
             ))}
           </div>
         </details>
       )}
       {picked ? (
-        <SourceMonitor projectId={id} asset={picked} fps={fps} frame={frame} duration={duration} target={props.target} onOp={onOp} />
+        <SourceMonitor projectId={id} asset={picked} fps={fps} frame={frame} duration={duration} target={props.target} onOp={onOp} onAdd={props.onAddPiece} gapLeft={props.gapLeft} />
       ) : (
         <div className="text-mute">{t.binHint}</div>
       )}

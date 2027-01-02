@@ -8,6 +8,7 @@ import { Waveform } from '../components/Waveform';
 import { zh } from '../i18n/zh';
 import { ask, useUi } from '../store';
 import { TranscriptionSettings } from '../components/TranscriptionSettings';
+import { Icon } from '../components/Icon';
 
 const t = zh.roughcut;
 
@@ -414,7 +415,7 @@ export function RoughCut() {
                     )}
                     {order.filter((x) => x === seg.id).length > 1 && (
                       <button className="px-1 text-mute hover:text-danger" title={t.removeOcc} onClick={() => removeRow(k)}>
-                        ✕
+                        <Icon name="close" size={11} />
                       </button>
                     )}
                   </span>
@@ -537,7 +538,7 @@ export function RoughCut() {
               <div className="text-[10px] text-faint">{t.paceHint}</div>
               <div className="flex flex-wrap gap-1">
                 <button className="btn btn-sm btn-accent" title={t.hookHint} disabled={locked || isActive(jArrange)} onClick={() => void start('/roughcut/arrange', { op: 'hook', mode: 'copy', instruction })}>
-                  ⚡ {t.hook}
+                  <Icon name="bolt" /> {t.hook}
                 </button>
                 <button className="btn btn-sm" disabled={locked || isActive(jArrange)} onClick={() => void start('/roughcut/arrange', { op: 'hook', mode: 'move', instruction })}>
                   {t.hookMove}

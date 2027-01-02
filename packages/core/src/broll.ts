@@ -23,12 +23,16 @@ export interface FootageItem {
   /** everything known about the content: file name, summary, tags, moments */
   text: string;
   moments: { t: number; text: string; flaw?: string }[];
+  /** picture changes (scene detection), seconds */
+  cuts?: number[];
 }
 
 export interface MatchSentence {
   text: string;
   startFrame: number;
   endFrame: number;
+  /** what the picture should show, written out by the model ("画面需求"); matched along with the words */
+  need?: string;
 }
 
 export interface BrollPick {
@@ -60,9 +64,13 @@ export interface MatchPrefs {
   preferAssetIds: string[];
   avoidAssetIds: string[];
   rejects: { assetId: string; start: number; end: number; text: string }[];
+  /** pieces chosen by hand for a sentence (manual fills): liked for similar sentences */
+  examples?: { assetId: string; start: number; end: number; text: string }[];
   minConfidence: number;
+  /** repeated pictures: avoid / some (default: callbacks and same subject may repeat) / free */
+  repeat?: 'avoid' | 'some' | 'free';
 }
-export const NO_PREFS: MatchPrefs = { want: '', avoid: '', preferAssetIds: [], avoidAssetIds: [], rejects: [], minConfidence: 0.35 };
+export const NO_PREFS: MatchPrefs = { want: '', avoid: '', preferAssetIds: [], avoidAssetIds: [], rejects: [], examples: [], minConfidence: 0.35, repeat: 'some' };
 
 export const isVisualAsset = (a: Asset) => ['broll', 'image', 'screenshot', 'generated'].includes(a.kind) && (a.kind !== 'generated' || a.probe.hasVideo);
 
@@ -77,8 +85,29 @@ export function footageOf(a: Asset): FootageItem {
     still,
     screen: a.kind === 'screenshot' || /录屏|屏幕|screen|截图|界面|演示/i.test(name),
     text: [name.replace(/[_\-.]+/g, ' '), a.description, ...a.tags, an?.summary ?? '', ...(an?.tags ?? []), ...(an?.moments.map((m) => m.text) ?? [])].filter(Boolean).join(' '),
-    moments: an?.moments ?? [],
+    moments: (an?.moments ?? []).map((m) => ({ t: m.t, text: [m.text, m.shot, m.ocr ? `画面文字「${m.ocr}」` : ''].filter(Boolean).join(' '), flaw: m.flaw })),
+    cuts: an?.cuts ?? [],
   };
+}
+
+/**
+ * When to look at a clip: one frame inside every shot (between picture changes), more in long shots
+ * (every ~2.5 s in short clips, ~3.5 s in long ones), at most `cap` frames. Without cuts: even spacing.
+ */
+export function frameTimes(duration: number, cuts: number[] = [], cap = 144): number[] {
+  if (duration <= 0.3) return [0];
+  const step = duration < 60 ? 2.5 : 3.5;
+  const bounds = [0, ...cuts.filter((c) => c > 0.2 && c < duration - 0.2).sort((a, b) => a - b), duration];
+  const shots: [number, number][] = [];
+  for (let i = 0; i + 1 < bounds.length; i++) if (bounds[i + 1] - bounds[i] >= 0.25) shots.push([bounds[i], bounds[i + 1]]);
+  const plan = (k: number) => shots.map(([a, b]) => Math.max(1, Math.ceil((b - a) / (step * k))));
+  let k = 1;
+  let counts = plan(k);
+  while (counts.reduce((n, x) => n + x, 0) > cap && k < 64) counts = plan((k *= 1.5));
+  let out = shots.flatMap(([a, b], i) => Array.from({ length: counts[i] }, (_, j) => a + ((b - a) * (j + 0.5)) / counts[i]));
+  if (out.length > cap) out = Array.from({ length: cap }, (_, j) => out[Math.floor((j * out.length) / cap)]);
+  if (out.length < 2 && duration > 1) out = [duration / 3, (2 * duration) / 3];
+  return out.map((t) => Math.round(t * 100) / 100);
 }
 
 /**
@@ -89,9 +118,16 @@ export function segmentsOf(f: FootageItem): FootageSegment[] {
   if (f.still) return [{ start: 0, end: 0, anchor: 0, text: f.text }];
   const ms = [...f.moments].filter((m) => m.t <= f.duration).sort((a, b) => a.t - b.t);
   if (!ms.length) return [{ start: 0, end: f.duration, anchor: 0, text: f.text }];
+  const cuts = f.cuts ?? [];
+  // the border between two described frames: the picture change between them (nearest the middle), else the middle
+  const border = (a: number, b: number) => {
+    const mid = (a + b) / 2;
+    const inside = cuts.filter((c) => c > a && c < b).sort((x, y) => Math.abs(x - mid) - Math.abs(y - mid));
+    return inside[0] ?? mid;
+  };
   return ms.map((m, k) => ({
-    start: round2(k === 0 ? 0 : (ms[k - 1].t + m.t) / 2),
-    end: round2(k === ms.length - 1 ? f.duration : (m.t + ms[k + 1].t) / 2),
+    start: round2(k === 0 ? 0 : border(ms[k - 1].t, m.t)),
+    end: round2(k === ms.length - 1 ? f.duration : border(m.t, ms[k + 1].t)),
     anchor: m.t,
     text: m.text,
     flaw: m.flaw,
@@ -141,6 +177,113 @@ const overlap = (a0: number, a1: number, b0: number, b1: number) => Math.max(0, 
 /** 0–1 from a raw score: one shared word in the piece ≈ 0.5, three ≈ 0.75 */
 export const confidenceOf = (score: number) => (score <= 0 ? 0 : Math.min(0.99, 1 - Math.exp(-score / 2.6)));
 
+/** a stretch of footage already on the picture track (seconds; stills: 0–0) */
+export interface FootageUse {
+  assetId: string;
+  start: number;
+  end: number;
+  /** what was said while it was on screen (a repeat for the same words is a callback, not a mistake) */
+  text?: string;
+}
+
+/** two sentences talk about the same thing: a good share of their content words in common */
+export function sameSubject(a: string, b: string): boolean {
+  const ka = contentKeys(a);
+  const kb = contentKeys(b);
+  if (!ka.size || !kb.size) return false;
+  const shared = [...ka].filter((k) => kb.has(k)).length;
+  return shared >= 2 && shared / Math.min(ka.size, kb.size) >= 0.3;
+}
+
+/** clips the user turned down for this sentence (「这里不要这段」 records the words of the whole shot, so loosely) */
+export function turnedDownFor(prefs: MatchPrefs, text: string): Set<string> {
+  return new Set(prefs.rejects.filter((r) => r.text && (r.text === text || r.text.includes(text) || text.includes(r.text) || sameSubject(r.text, text))).map((r) => r.assetId));
+}
+
+/** how hard a repeat sinks in the rules, and how close a swap must be to replace it */
+const REPEAT_COST = { avoid: 3, some: 1.2, free: 0 } as const;
+const SWAP_MARGIN = { avoid: 0.25, some: 0.1, free: 0 } as const;
+
+/**
+ * Which seconds of which clip are already on screen, so one piece of footage is shown once per video and
+ * unused material comes first. Shared by the matcher, the de-duplication pass and the planner.
+ */
+export class UsageLedger {
+  private spans = new Map<string, [number, number][]>();
+  private count = new Map<string, number>();
+  private said: FootageUse[] = [];
+  constructor(private byId: Map<string, FootageItem>, seed: FootageUse[] = []) {
+    for (const u of seed) this.add(u.assetId, u.start, u.end, u.text);
+  }
+  /** the stretch was shown before while the words were about the same thing (a callback): repeating it is fine */
+  callback(id: string, a: number, b: number, text: string): boolean {
+    const f = this.byId.get(id);
+    return this.said.some((u) => u.assetId === id && (f?.still || overlap(u.start, u.end, a, b) > 0.1) && !!u.text && sameSubject(u.text, text));
+  }
+  add(id: string, a: number, b: number, text?: string) {
+    this.count.set(id, (this.count.get(id) ?? 0) + 1);
+    if (text) this.said.push({ assetId: id, start: a, end: b, text });
+    const f = this.byId.get(id);
+    if (!f || f.still || b <= a) return;
+    const list = [...(this.spans.get(id) ?? []), [a, b] as [number, number]].sort((x, y) => x[0] - y[0]);
+    const merged: [number, number][] = [];
+    for (const r of list) {
+      const last = merged[merged.length - 1];
+      if (last && r[0] <= last[1] + 0.05) last[1] = Math.max(last[1], r[1]);
+      else merged.push([...r]);
+    }
+    this.spans.set(id, merged);
+  }
+  uses(id: string) {
+    return this.count.get(id) ?? 0;
+  }
+  /** 0–1: how much of [a,b) of this clip is already used (a still: 1 once it has been shown) */
+  usedFraction(id: string, a: number, b: number): number {
+    const f = this.byId.get(id);
+    if (!f) return 0;
+    if (f.still) return this.uses(id) > 0 ? 1 : 0;
+    const len = Math.max(0.1, b - a);
+    return Math.min(1, (this.spans.get(id) ?? []).reduce((n, r) => n + overlap(r[0], r[1], a, b), 0) / len);
+  }
+  /** seconds of the clip not shown yet (a still counts as 4 s until it is used) */
+  unusedSec(id: string): number {
+    const f = this.byId.get(id);
+    if (!f) return 0;
+    if (f.still) return this.uses(id) ? 0 : 4;
+    return Math.max(0, f.duration - (this.spans.get(id) ?? []).reduce((n, r) => n + (Math.min(f.duration, r[1]) - Math.max(0, r[0])), 0));
+  }
+  /** where an unused stretch of `need` seconds starts (from `from` on, then from the start), else the start of the longest unused stretch, else null */
+  freeStart(id: string, need: number, from = 0): number | null {
+    const f = this.byId.get(id);
+    if (!f || f.still) return null;
+    const gaps: [number, number][] = [];
+    let at = 0;
+    for (const r of this.spans.get(id) ?? []) {
+      if (r[0] > at) gaps.push([at, Math.min(r[0], f.duration)]);
+      at = Math.max(at, r[1]);
+    }
+    if (at < f.duration) gaps.push([at, f.duration]);
+    const fits = (g: [number, number]) => g[1] - Math.max(g[0], from) >= need - 0.05;
+    const after = gaps.find((g) => g[1] > from && fits(g));
+    if (after) return round2(Math.max(after[0], from));
+    const any = gaps.find((g) => g[1] - g[0] >= need - 0.05);
+    if (any) return round2(any[0]);
+    const longest = [...gaps].sort((x, y) => y[1] - y[0] - (x[1] - x[0]))[0];
+    return longest && longest[1] - longest[0] >= 0.5 ? round2(longest[0]) : null;
+  }
+}
+
+/** how many seconds of the clip a pick will show for a sentence of `need` seconds */
+function spanOf(p: { start: number | null; end?: number | null }, f: FootageItem, need: number): [number, number] {
+  if (f.still) return [0, 0];
+  const a = p.start ?? 0;
+  const b = Math.min(f.duration, p.end != null && p.end > a ? Math.min(p.end + SLACK, a + need) : a + need);
+  return [a, Math.max(a + 0.1, b)];
+}
+
+/** a pick whose picture is mostly on screen already counts as a repeat */
+export const REPEAT_AT = 0.4;
+
 export interface Candidate {
   assetId: string;
   start: number;
@@ -157,18 +300,38 @@ export interface Candidate {
  * clip, and with the neighbouring sentences; the user's wishes lift, "不要" lines, flawed frames and pieces
  * they turned down for this sentence sink. Avoided assets are left out.
  */
-export function rankCandidates(sentences: MatchSentence[], footage: FootageItem[], prefs: MatchPrefs = NO_PREFS, top = 8): Candidate[][] {
+/** every piece of the usable footage, in a fixed order (semantic scores are given in this order) */
+export function piecesOf(footage: FootageItem[], prefs: MatchPrefs = NO_PREFS) {
+  const banned = new Set(prefs.avoidAssetIds);
+  return footage.filter((f) => !banned.has(f.id)).flatMap((f) => segmentsOf(f).map((g) => ({ f, g, text: `${f.still || !f.moments.length ? '' : `${f.name} `}${g.text}`.trim() })));
+}
+
+/** the text a sentence is matched by: what is said plus the picture it asks for */
+export const sentenceQuery = (s: MatchSentence) => (s.need ? `${s.text} ${s.need}` : s.text);
+
+/**
+ * Semantic closeness → 0–1 per sentence: how far above this sentence's average a piece is, relative to its
+ * best (cosine values of embedding models sit in a narrow band, so the spread carries the meaning).
+ */
+export function spreadScores(sim: number[][]): number[][] {
+  return sim.map((row) => {
+    if (!row.length) return row;
+    const mean = row.reduce((n, x) => n + x, 0) / row.length;
+    const max = Math.max(...row);
+    return row.map((x) => (max - mean < 1e-6 ? 0 : Math.max(0, (x - mean) / (max - mean))));
+  });
+}
+
+export function rankCandidates(sentences: MatchSentence[], footage: FootageItem[], prefs: MatchPrefs = NO_PREFS, top = 8, semantic?: number[][]): Candidate[][] {
   const want = prefLines(prefs.want);
   const avoid = prefLines(prefs.avoid);
   const prefer = new Set(prefs.preferAssetIds);
-  const banned = new Set(prefs.avoidAssetIds);
-  const pieces = footage
-    .filter((f) => !banned.has(f.id))
-    .flatMap((f) => segmentsOf(f).map((g) => ({ f, g, keys: contentKeys(`${g.text} ${f.still || !f.moments.length ? '' : f.name}`), all: contentKeys(f.text) })));
+  const spread = semantic ? spreadScores(semantic) : undefined;
+  const pieces = piecesOf(footage, prefs).map((p) => ({ ...p, keys: contentKeys(p.text), all: contentKeys(p.f.text) }));
   return sentences.map((s, i) => {
-    const sk = contentKeys(s.text);
+    const sk = contentKeys(sentenceQuery(s));
     const ctx = contentKeys(`${sentences[i - 1]?.text ?? ''}${sentences[i + 1]?.text ?? ''}`);
-    const scored = pieces.map(({ f, g, keys, all }) => {
+    const scored = pieces.map(({ f, g, keys, all }, pi) => {
       const shared = [...sk].filter((k) => keys.has(k));
       const sharedAll = [...sk].filter((k) => all.has(k) && !keys.has(k));
       let score = shared.reduce((n, k) => n + (/^[a-z]/.test(k) ? 1.5 : 1) * 1.2, 0) + sharedAll.reduce((n, k) => n + (/^[a-z]/.test(k) ? 1.5 : 1) * 0.5, 0);
@@ -184,6 +347,20 @@ export function rankCandidates(sentences: MatchSentence[], footage: FootageItem[
       if (bad >= 0.5) {
         score -= 4;
         why = '命中「不要的画面」';
+      }
+      const sem = spread?.[i]?.[pi] ?? 0;
+      if (sem > 0.55) {
+        score += 1.8 * sem;
+        if (!shared.length) why = `意思相近（语义 ${Math.round(sem * 100)}%）`;
+      }
+      for (const ex of prefs.examples ?? []) {
+        if (ex.assetId !== f.id) continue;
+        const near = f.still || overlap(ex.start, ex.end, g.start, g.end) > 0.3;
+        const like = ex.text && (ex.text === s.text || matchScore(s.text, ex.text) >= Math.max(1, contentKeys(s.text).size * 0.4));
+        if (like && near) {
+          score += 1.5;
+          why += '（你手动选过类似的）';
+        } else if (like) score += 0.3;
       }
       if (g.flaw) score -= 1.5;
       if (prefer.has(f.id) && score > 0) score += 0.4;
@@ -222,49 +399,153 @@ export function startIn(c: { start: number; end: number; anchor: number }, need:
  * nothing fits get the least-used footage (coverAll, flagged low confidence so the user knows where to
  * fill by hand) so a voice-over never shows black, or stay on the speaker (relevant mode).
  */
-export function heuristicMatch(sentences: MatchSentence[], footage: FootageItem[], coverAll: boolean, prefs: MatchPrefs = NO_PREFS, fps = 30): BrollPick[] {
+export function heuristicMatch(sentences: MatchSentence[], footage: FootageItem[], coverAll: boolean, prefs: MatchPrefs = NO_PREFS, fps = 30, semantic?: number[][], seed: FootageUse[] = []): BrollPick[] {
   const pool = footage.filter((f) => !prefs.avoidAssetIds.includes(f.id));
   if (!pool.length) return [];
-  const ranked = rankCandidates(sentences, pool, prefs);
+  const ranked = rankCandidates(sentences, pool, prefs, 12, semantic);
   const byId = new Map(pool.map((f) => [f.id, f]));
+  const ledger = new UsageLedger(byId, seed);
+  const policy = prefs.repeat ?? 'some';
   // clips a 不要 line describes: never used to fill a gap
   const avoid = prefLines(prefs.avoid);
   const unwanted = new Set(pool.filter((f) => avoid.some((l) => lineHit(l, contentKeys(f.text)) >= 0.5)).map((f) => f.id));
-  const used = new Map<string, number>(pool.map((f) => [f.id, 0]));
   const picks: BrollPick[] = [];
   let prev = '';
+  const take = (p: BrollPick, f: FootageItem, need: number) => {
+    const [a, b] = spanOf(p, f, need);
+    ledger.add(f.id, a, b, sentences[p.sentence]?.text);
+    picks.push(p);
+  };
   sentences.forEach((s, i) => {
     const need = Math.max(0.5, (s.endFrame - s.startFrame) / fps);
+    // a piece already on screen sinks hard (one picture once per video); clips not used yet get a small lift
     const options = ranked[i]
-      .map((c) => ({ c, v: c.score - (c.assetId === prev ? 0.4 : 0) - (used.get(c.assetId) ?? 0) * 0.15 }))
+      .map((c) => {
+        const f = byId.get(c.assetId)!;
+        const st = f.still ? null : f.moments.length ? startIn(c, need) : ledger.freeStart(f.id, Math.min(need, f.duration));
+        const [a, b] = spanOf({ start: st, end: f.moments.length ? c.end : null }, f, need);
+        // a callback (the words come back to what this picture showed) may repeat unless the user wants no repeats
+        const rep = policy !== 'avoid' && ledger.callback(f.id, a, b, s.text) ? 0 : ledger.usedFraction(f.id, a, b);
+        const fresh = policy !== 'free' && ledger.uses(f.id) === 0 && c.score > 0 ? 0.25 : 0;
+        return { c, st, rep, v: c.score - (c.assetId === prev ? 0.4 : 0) - ledger.uses(c.assetId) * (policy === 'free' ? 0.05 : 0.15) - rep * REPEAT_COST[policy] + fresh };
+      })
       .sort((x, y) => y.v - x.v);
     const best = options[0];
     if (best && confidenceOf(best.v) >= prefs.minConfidence) {
       const f = byId.get(best.c.assetId)!;
-      const st = f.still ? null : f.moments.length ? startIn(best.c, need) : null;
-      picks.push({ sentence: i, assetId: f.id, start: st, end: f.still || !f.moments.length ? null : best.c.end, confidence: round2(confidenceOf(best.v)), reason: best.c.why });
-      used.set(f.id, (used.get(f.id) ?? 0) + 1);
+      const st = best.st;
+      take({ sentence: i, assetId: f.id, start: st, end: f.still || !f.moments.length ? null : best.c.end, confidence: round2(confidenceOf(best.v)), reason: best.c.why }, f, need);
       prev = f.id;
       // the piece is shorter than the sentence: a second fitting piece instead of running on into other content
       const got = f.still ? need : best.c.end - (st ?? 0);
-      const second = options.find((o) => o !== best && !(o.c.assetId === f.id && o.c.start === best.c.start) && confidenceOf(o.v) >= prefs.minConfidence);
+      const second = options.find((o) => o !== best && !(o.c.assetId === f.id && o.c.start === best.c.start) && (o.rep < REPEAT_AT || policy === 'free') && confidenceOf(o.v) >= prefs.minConfidence);
       if (!f.still && f.moments.length && got < need - 1.5 && second) {
         const g = byId.get(second.c.assetId)!;
-        picks.push({ sentence: i, assetId: g.id, start: g.still || !g.moments.length ? null : second.c.start, end: g.still || !g.moments.length ? null : second.c.end, confidence: round2(confidenceOf(second.v)), reason: second.c.why });
-        used.set(g.id, (used.get(g.id) ?? 0) + 1);
+        take({ sentence: i, assetId: g.id, start: g.still || !g.moments.length ? null : second.c.start, end: g.still || !g.moments.length ? null : second.c.end, confidence: round2(confidenceOf(second.v)), reason: second.c.why }, g, Math.max(0.5, need - got));
       }
       return;
     }
     if (!coverAll) return;
-    // least used, not the same as the sentence before, in import order; never a piece turned down for this sentence
-    const order = [...pool].sort((x, y) => (used.get(x.id) ?? 0) - (used.get(y.id) ?? 0) || Number(x.id === prev) - Number(y.id === prev));
-    const turnedDown = new Set(prefs.rejects.filter((r) => r.text === s.text).map((r) => r.assetId));
-    const f = order.find((x) => !turnedDown.has(x.id) && !unwanted.has(x.id)) ?? order.find((x) => !unwanted.has(x.id)) ?? order[0];
-    picks.push({ sentence: i, assetId: f.id, start: null, confidence: round2(Math.min(0.15, best ? confidenceOf(best.v) : 0)), reason: LOW_REASON });
-    used.set(f.id, (used.get(f.id) ?? 0) + 1);
+    // nothing fits: the clip with the most footage not shown yet (not the one before, never one turned down for this sentence)
+    const turnedDown = turnedDownFor(prefs, s.text);
+    const order = [...pool].sort((x, y) => ledger.unusedSec(y.id) - ledger.unusedSec(x.id) || ledger.uses(x.id) - ledger.uses(y.id) || Number(x.id === prev) - Number(y.id === prev));
+    const f = order.find((x) => !turnedDown.has(x.id) && !unwanted.has(x.id) && x.id !== prev) ?? order.find((x) => !turnedDown.has(x.id) && !unwanted.has(x.id)) ?? order.find((x) => !unwanted.has(x.id)) ?? order[0];
+    const st = f.still ? null : ledger.freeStart(f.id, Math.min(need, f.duration));
+    take({ sentence: i, assetId: f.id, start: st, confidence: round2(Math.min(0.15, best ? confidenceOf(best.v) : 0)), reason: LOW_REASON }, f, need);
     prev = f.id;
   });
   return picks;
+}
+
+/**
+ * One picture once per video: walking the picks in order, a pick whose stretch of footage is already on
+ * screen (earlier pick, or a shot kept on the timeline) is swapped for the best candidate not used yet that
+ * is nearly as sure; a rotation fill moves to footage not shown yet. What has no alternative stays (and is
+ * counted), so a sentence is never left without a picture.
+ */
+export function dedupePicks(
+  picks: BrollPick[],
+  sentences: MatchSentence[],
+  ranked: Candidate[][],
+  footage: FootageItem[],
+  fps: number,
+  minConfidence: number,
+  seed: FootageUse[] = [],
+  avoid: Set<string> = new Set(),
+  policy: 'avoid' | 'some' | 'free' = 'some',
+  prefs: MatchPrefs = NO_PREFS,
+): { picks: BrollPick[]; swapped: number; kept: number; callbacks: number } {
+  if (policy === 'free') return { picks, swapped: 0, kept: 0, callbacks: 0 };
+  const byId = new Map(footage.map((f) => [f.id, f]));
+  const ledger = new UsageLedger(byId, seed);
+  let callbacks = 0;
+  const out: BrollPick[] = [];
+  let swapped = 0;
+  let kept = 0;
+  const order = picks.map((p, k) => ({ p, k })).sort((x, y) => x.p.sentence - y.p.sentence || x.k - y.k);
+  for (const { p } of order) {
+    const f = byId.get(p.assetId);
+    const s = sentences[p.sentence];
+    if (!f || !s) continue;
+    const share = picks.filter((x) => x.sentence === p.sentence).length;
+    const need = Math.max(0.5, (s.endFrame - s.startFrame) / fps / share);
+    const [a, b] = spanOf(p, f, need);
+    const repeat = ledger.usedFraction(f.id, a, b) >= REPEAT_AT;
+    // 适度: the same picture again when the words come back to the same thing (callback / same subject)
+    const callback = repeat && policy === 'some' && p.reason !== LOW_REASON && ledger.callback(f.id, a, b, s.text);
+    if (!repeat || callback) {
+      if (callback) callbacks++;
+      ledger.add(f.id, a, b, s.text);
+      out.push(p);
+      continue;
+    }
+    const conf = p.confidence ?? 0.6;
+    let alt: BrollPick | null = null;
+    // a later stretch of the same clip that is still unused (a clip without per-frame pieces, or a rotation fill)
+    if (!f.still && (!f.moments.length || p.reason === LOW_REASON)) {
+      const st = ledger.freeStart(f.id, Math.min(need, f.duration), a);
+      if (st !== null) alt = { ...p, start: st, end: null };
+    }
+    if (!alt)
+      for (const c of ranked[p.sentence] ?? []) {
+        const g = byId.get(c.assetId);
+        if (!g || avoid.has(g.id) || c.confidence < Math.max(minConfidence, conf - SWAP_MARGIN[policy])) continue;
+        const st = g.still ? null : startIn(c, need);
+        const [ca, cb] = spanOf({ start: st, end: g.still ? null : c.end }, g, need);
+        if (ledger.usedFraction(g.id, ca, cb) >= REPEAT_AT) continue;
+        alt = { sentence: p.sentence, assetId: g.id, start: st, end: g.still ? null : c.end, confidence: c.confidence, reason: `${c.why}（换掉重复画面）` };
+        break;
+      }
+    if (!alt && p.reason === LOW_REASON) {
+      // a filler: any footage not shown yet
+      const no = turnedDownFor(prefs, s.text);
+      const g = footage.filter((x) => !avoid.has(x.id) && !no.has(x.id)).sort((x, y) => ledger.unusedSec(y.id) - ledger.unusedSec(x.id))[0];
+      if (g && ledger.unusedSec(g.id) >= Math.min(need, 1)) alt = { ...p, assetId: g.id, start: g.still ? null : ledger.freeStart(g.id, Math.min(need, g.duration || need)), end: null };
+    }
+    const use = alt ?? p;
+    if (alt) swapped++;
+    else kept++;
+    const ug = byId.get(use.assetId)!;
+    const [ua, ub] = spanOf(use, ug, need);
+    ledger.add(ug.id, ua, ub, s.text);
+    out.push(use);
+  }
+  return { picks: out, swapped, kept, callbacks };
+}
+
+/** what the picture track already shows outside the part being matched (kept shots), as footage uses */
+export function usesOf(shots: { startFrame: number; endFrame: number; text?: string; params: Record<string, unknown> }[], fps: number): FootageUse[] {
+  const out: FootageUse[] = [];
+  for (const x of shots) {
+    const pieces = x.params.pieces;
+    if (Array.isArray(pieces)) {
+      for (const p of pieces as { media?: unknown; in?: unknown; out?: unknown }[]) if (typeof p.media === 'string') out.push({ assetId: p.media, start: Number(p.in) || 0, end: Number(p.out) || 0, text: x.text });
+    } else if (typeof x.params.media === 'string') {
+      const a = Number(x.params.mediaStart ?? 0) || 0;
+      out.push({ assetId: x.params.media, start: a, end: a + (x.endFrame - x.startFrame) / fps, text: x.text });
+    }
+  }
+  return out;
 }
 
 export const LOW_REASON = '没有明显对应的画面，先轮换素材保证有画面（待人工补）';
@@ -287,11 +568,14 @@ const SLACK = 1.5;
  * an end stops there (plus a little slack) and hands over; a video shorter than its sentence hands over to
  * the next footage; consecutive uses of one clip continue where the last use stopped.
  */
-export function planBrollPlacements(sentences: MatchSentence[], picks: BrollPick[], footage: FootageItem[], fps: number, durationFrames: number): BrollPlacement[] {
+export function planBrollPlacements(sentences: MatchSentence[], picks: BrollPick[], footage: FootageItem[], fps: number, durationFrames: number, seed: FootageUse[] = [], avoid: Set<string> = new Set(), prefs: MatchPrefs = NO_PREFS): BrollPlacement[] {
   const byId = new Map(footage.map((f) => [f.id, f]));
   const cursor = new Map<string, number>();
+  const ledger = new UsageLedger(byId, seed);
   const out: BrollPlacement[] = [];
-  const order = footage;
+  const order = footage.filter((f) => !avoid.has(f.id));
+  /** where to start in a clip the pick did not pin: after the last use, in footage not shown yet */
+  const freeFrom = (f: FootageItem, need: number) => ledger.freeStart(f.id, Math.min(need, f.duration), cursor.get(f.id) ?? 0) ?? cursor.get(f.id) ?? 0;
   const bySentence = new Map<number, BrollPick[]>();
   for (const p of picks) {
     if (!byId.has(p.assetId) || p.sentence < 0 || p.sentence >= sentences.length) continue;
@@ -314,12 +598,12 @@ export function planBrollPlacements(sentences: MatchSentence[], picks: BrollPick
         const len = last ? need : need / (list.length - k);
         const end = last ? b : Math.min(b, a + Math.max(1, Math.round(len * fps)));
         out.push({ startFrame: a, endFrame: end, assetId: f.id, mediaStart: 0, reason: p.reason, confidence: conf });
+        ledger.add(f.id, 0, 0);
         a = end;
         continue;
       }
-      let from = p.start ?? cursor.get(f.id) ?? 0;
-      if (from >= f.duration - 0.5) from = 0; // used up: start over
-      if (p.start === null && f.duration - from < Math.min(need, f.duration) * 0.6) from = 0;
+      let from = p.start ?? freeFrom(f, need);
+      if (from >= f.duration - 0.5) from = ledger.freeStart(f.id, 0.5) ?? 0; // used up: the longest part not shown yet
       let room = f.duration - from;
       if (p.end != null && p.end > from) room = Math.min(room, p.end - from + (last ? SLACK : 0));
       const len = last ? Math.min(need, room) : Math.min(room, need - (list.length - k - 1) * 0.5);
@@ -327,6 +611,7 @@ export function planBrollPlacements(sentences: MatchSentence[], picks: BrollPick
       const end = len >= need - 1 / fps ? b : a + Math.max(1, Math.floor(len * fps));
       out.push({ startFrame: a, endFrame: end, assetId: f.id, mediaStart: round2(from), reason: p.reason, confidence: conf });
       cursor.set(f.id, from + (end - a) / fps);
+      ledger.add(f.id, from, from + (end - a) / fps);
       a = end;
     }
     // the picks ran out before the sentence did: continue with other footage (least used first)
@@ -334,7 +619,9 @@ export function planBrollPlacements(sentences: MatchSentence[], picks: BrollPick
     const base = list[0];
     let start: number | null = null;
     for (let hop = 0; a < b && hop < 8; hop++) {
-      const next = order.filter((x) => x.id !== f.id).sort((x, y) => (cursor.get(x.id) ?? 0) / (x.duration || 1) - (cursor.get(y.id) ?? 0) / (y.duration || 1))[0];
+      // the clip with the most footage not shown yet
+      const no = turnedDownFor(prefs, s.text);
+      const next = order.filter((x) => x.id !== f.id && !no.has(x.id)).sort((x, y) => ledger.unusedSec(y.id) - ledger.unusedSec(x.id) || ledger.uses(x.id) - ledger.uses(y.id))[0];
       if (next) {
         f = next;
         start = null;
@@ -344,15 +631,16 @@ export function planBrollPlacements(sentences: MatchSentence[], picks: BrollPick
       const conf = base.confidence === undefined ? undefined : round2(Math.min(base.confidence, 0.3));
       if (f.still) {
         out.push({ startFrame: a, endFrame: b, assetId: f.id, mediaStart: 0, reason, confidence: conf });
+        ledger.add(f.id, 0, 0);
         break;
       }
-      let from = start ?? cursor.get(f.id) ?? 0;
-      if (from >= f.duration - 0.5) from = 0;
-      if (start === null && f.duration - from < Math.min(need, f.duration) * 0.6) from = 0;
+      let from = start ?? freeFrom(f, need);
+      if (from >= f.duration - 0.5) from = ledger.freeStart(f.id, 0.5) ?? 0;
       const len = Math.min(need, f.duration - from);
       const end = len >= need - 1 / fps ? b : a + Math.max(1, Math.floor(len * fps));
       out.push({ startFrame: a, endFrame: end, assetId: f.id, mediaStart: round2(from), reason, confidence: conf });
       cursor.set(f.id, from + (end - a) / fps);
+      ledger.add(f.id, from, from + (end - a) / fps);
       a = end;
     }
   });

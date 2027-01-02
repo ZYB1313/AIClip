@@ -188,6 +188,17 @@ describe('timeline editing', () => {
     expect(far.shotPlan!.shots.find((x) => x.id === 'S02')).toMatchObject({ startFrame: 200, endFrame: 300 });
   });
 
+  it('pastes copied shots at a frame, keeping their spacing and length', () => {
+    const src = state().shotPlan!.shots.find((x) => x.id === 'S02')!;
+    const item = { offset: 0, length: 50, visualType: src.visualType, layout: src.layout, effectId: src.effectId, params: src.params, assetIds: [], intentNote: '' };
+    const s = applyTimelineOp(state(), { op: 'shotPaste', frame: 210, items: [item, { ...item, offset: 60, length: 40 }] }, ctx);
+    const sh = s.shotPlan!.shots;
+    expect(sh.filter((x) => x.effectId === 'art-title').map((x) => [x.startFrame, x.endFrame])).toEqual([[100, 200], [210, 260], [270, 300]]);
+    expect(sh[0].startFrame).toBe(0);
+    expect(sh.at(-1)!.endFrame).toBe(300);
+    expect(new Set(sh.map((x) => x.id)).size).toBe(sh.length);
+  });
+
   it('a locked shot cannot be moved or swapped', () => {
     const st0 = state();
     st0.shotPlan!.shots[1].locked = true;

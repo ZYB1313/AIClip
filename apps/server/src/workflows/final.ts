@@ -8,7 +8,8 @@ import { run, ffmpegPath } from '../bin';
 import { nowIso, readJsonIf, toRel, writeJsonVersioned } from '../fsutil';
 import type { JobContext } from '../jobs';
 import type { ProjectHandle } from '../projects';
-import { bundleProject, renderShot } from '../render';
+import { bundleProject, pool, renderShot, SharedBrowser, shotParallelism } from '../render';
+import { fastPieces, renderFast } from '../fastshot';
 import { loadSettings } from '../settings';
 import { assemble } from './assemble';
 import { loadMusic } from './music';
@@ -49,28 +50,40 @@ export function finalRenderHandler(s: Services) {
     const shotDir = join(h.root, DIRS.motion, 'renders');
     mkdirSync(shotDir, { recursive: true });
     if (motion.length) {
-      ctx.progress(0.02, '打包动效工程');
-      const serveUrl = await bundleProject(h.root);
-      for (let i = 0; i < motion.length; i++) {
-        const sh = motion[i];
-        const out = join(shotDir, `${sh.id}_r${sh.revision}_full.mp4`);
-        if (!existsSync(out)) {
-          const st = Date.now();
-          await renderShot({
-            serveUrl,
-            props: shotProps(s, h, tl, sh, 'raw', 0),
-            outMp4: out,
-            scale: 1,
-            crf: 16,
-            muted: true,
-            concurrency: settings.render.concurrency,
-            signal: ctx.signal,
-            onProgress: (p) => ctx.progress(0.05 + ((i + p) / motion.length) * 0.5, `渲染 ${sh.id}（${tl.width}×${tl.height}）`),
-          });
-          renderSec[sh.id] = (Date.now() - st) / 1000;
-        }
-        motionFiles.set(sh.id, out);
+      // plain footage shots straight through FFmpeg, the rest with Remotion in one shared browser; several at once
+      const assets = s.projects.assets(h).assets;
+      const browser = new SharedBrowser();
+      let serve: Promise<string> | null = null;
+      const bundle = () => (serve ??= bundleProject(h.root, undefined, (m) => ctx.log(m, 'warn')));
+      const share = new Map<string, number>();
+      const report = (id: string, p: number, label: string) => {
+        share.set(id, p);
+        ctx.progress(0.05 + (0.5 * [...share.values()].reduce((n, x) => n + x, 0)) / motion.length, label);
+      };
+      let fast = 0;
+      try {
+        await pool(motion, shotParallelism(), async (sh) => {
+          const out = join(shotDir, `${sh.id}_r${sh.revision}_full.mp4`);
+          if (!existsSync(out)) {
+            const st = Date.now();
+            const pieces = fastPieces(sh, assets, tl.fps, 'raw', (rel) => s.projects.abs(h, rel));
+            const label = `渲染 ${sh.id}（${tl.width}×${tl.height}）`;
+            if (pieces) {
+              await renderFast({ pieces, width: tl.width, height: tl.height, fps: tl.fps, frames: sh.endFrame - sh.startFrame, out, crf: 16, compound: sh.effectId === 'broll-compound', signal: ctx.signal, onProgress: (p) => report(sh.id, p, label) });
+              fast++;
+            } else {
+              const serveUrl = await bundle();
+              await renderShot({ serveUrl, props: shotProps(s, h, tl, sh, 'raw', 0), outMp4: out, scale: 1, crf: 16, muted: true, concurrency: settings.render.concurrency, browser, signal: ctx.signal, onProgress: (p) => report(sh.id, p, label) });
+            }
+            renderSec[sh.id] = (Date.now() - st) / 1000;
+          }
+          report(sh.id, 1, `${sh.id} 完成`);
+          motionFiles.set(sh.id, out);
+        });
+      } finally {
+        await browser.close();
       }
+      if (fast) ctx.log(`${fast} 个纯素材镜头直接用 FFmpeg 剪（不经过浏览器渲染）`);
     }
     const version = project.currentVersion && project.currentVersion !== 'v0' ? project.currentVersion : tl.version;
     const name = `${safeName(project.title)}_${version}`;

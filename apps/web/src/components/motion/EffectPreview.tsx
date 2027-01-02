@@ -5,6 +5,7 @@ import { ShotComposition, type ShotProps } from '@seed/ShotComposition';
 import { fileUrl } from '../../api';
 import { zh } from '../../i18n/zh';
 import { resolveForPreview } from './ParamForm';
+import { Icon } from '../Icon';
 
 const W = 1280;
 const H = 720;
@@ -65,7 +66,7 @@ function HoverPlayer({ props, still, label, className = '' }: { props: ShotProps
           acknowledgeRemotionLicense
         />
       )}
-      {!hover && <span className="absolute right-1 bottom-1 text-[10px] px-1 bg-black/60 text-mute pointer-events-none">▶ {label ?? zh.lib.preview}</span>}
+      {!hover && <span className="absolute right-1 bottom-1 text-[10px] px-1 bg-black/60 text-mute pointer-events-none"><Icon name="play" size={9} /> {label ?? zh.lib.preview}</span>}
     </div>
   );
 }

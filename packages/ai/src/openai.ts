@@ -6,7 +6,7 @@ import type { Segment } from '@aiclip/core';
 import { dispatcherFor, fetchRetry } from './http';
 import { parseWith, repairPrompt } from './json';
 import { spreadWords, tokenize } from './mock';
-import { emptyUsage, type AiResult, type JsonRequest, type LlmProvider, type ProviderConfig, type SttProvider, type SttRequest, type TtsProvider, type TtsRequest } from './types';
+import { emptyUsage, type AiResult, type EmbedProvider, type JsonRequest, type LlmProvider, type ProviderConfig, type SttProvider, type SttRequest, type TtsProvider, type TtsRequest } from './types';
 
 const baseOf = (cfg: ProviderConfig) => (cfg.baseUrl ?? 'https://api.openai.com/v1').replace(/\/$/, '');
 
@@ -50,6 +50,36 @@ export class OpenAiCompatibleLlm implements LlmProvider {
       if (attempt === 1) throw new Error(`${req.task}: model output failed validation twice: ${parsed.error}`);
     }
     throw new Error('unreachable');
+  }
+}
+
+/** OpenAI-compatible `/embeddings` (Zhipu embedding-3, OpenAI text-embedding-3, …); batches of 32 texts. */
+export class OpenAiCompatibleEmbed implements EmbedProvider {
+  readonly mock = false;
+  readonly id: string;
+  constructor(private cfg: ProviderConfig, private apiKey: string, readonly model: string) {
+    this.id = cfg.id;
+    if (!model) throw new Error(`provider ${cfg.id}: no embedding model configured`);
+  }
+
+  async embed(texts: string[]): Promise<AiResult<{ vectors: number[][] }>> {
+    const usage = emptyUsage();
+    const vectors: number[][] = [];
+    for (let i = 0; i < texts.length; i += 32) {
+      const batch = texts.slice(i, i + 32).map((t) => t.slice(0, 2000) || ' ');
+      const res = await fetchRetry(`${baseOf(this.cfg)}/embeddings`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${this.apiKey}` },
+        body: JSON.stringify({ model: this.model, input: batch }),
+        dispatcher: dispatcherFor(this.cfg.httpProxy),
+      });
+      const json = (await res.json()) as { data?: { index: number; embedding: number[] }[]; usage?: { prompt_tokens?: number; total_tokens?: number } };
+      if (!json.data?.length) throw new Error(`embeddings: empty reply from ${this.cfg.label}`);
+      usage.calls++;
+      usage.tokensIn += json.usage?.prompt_tokens ?? json.usage?.total_tokens ?? 0;
+      for (const d of [...json.data].sort((a, b) => a.index - b.index)) vectors.push(d.embedding);
+    }
+    return { data: { vectors }, usage, source: { provider: this.id, model: this.model, mock: false } };
   }
 }
 

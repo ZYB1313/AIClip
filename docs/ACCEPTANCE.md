@@ -177,6 +177,25 @@ Known issues:
 - Custom (AI-written) component shots are shown as the speaker picture in the browser monitor; the review cut and final render them.
 - Relocking the rough cut rebuilds the timeline from the transcript; manual timeline edits are replaced (old versions stay in `07-剪辑工程/versions`). The unlock button warns.
 
+## Feedback round 3: matching v3, compound clips, copy/paste, repeats, render speed (`pnpm accept:broll`, 2027-01-04)
+
+**52/52 checks passed** (37 s, was ~7 min). Regression: `pnpm accept:post` 24/24, `pnpm accept:voice` 23/23, `pnpm accept:slice2` 16/16, `pnpm test` 98/98 (new: shot-change sampling, cut-bounded pieces, picture needs, semantic spread, learned examples, `shotPaste`, usage ledger, de-duplication with the three repeat settings, callbacks, turned-down clips in rotation), `pnpm typecheck`, web build.
+
+- Matching v3: analyses are stamped `detail: 3` with locally detected picture changes (`cuts`); on mock providers the picture-need rewrite, the embeddings and the look-check say in the job log that they are skipped.
+- Compound clip (复合片段): two pieces (beach 0.5 s…, street 1 s…) fill one gap as one shot of the gap's length, one undo step; both pieces are stored as hand-picked examples; the program monitor gets both pieces resolved; the review cut renders it at full length with no black.
+- Copy/paste: a copied compound shot pasted at frame 0 keeps its pieces (`粘贴的画面`), undo restores the track.
+- Render speed: every auto/compound shot of the review cut goes through the FFmpeg fast path (`渲染 6 个镜头用了 7.5 秒：6 个纯素材镜头直接用 FFmpeg 剪`, before ~4 min through Remotion). `scripts/check-fastshot.ts` renders six cases both ways (video cover / contain / past its end, still push-in / pan-left contain, a three-piece compound): identical frame counts, SSIM 0.91–0.98, 15–30× faster per shot; the remaining difference is colour (Remotion's browser JPEG frames).
+- 「这里不要这段」 still re-matches with another picture with the new rotation (found by this run: the clip with the most unused footage was the one just turned down; now skipped by a looser turned-down check in the matcher, the de-duplication filler and the planner).
+
+Also checked by hand in the browser (mock-only server on a copy of the acceptance project): open the compound editor from the 待人工补 list and by double-clicking a V2 clip; split + delete shows 「还差 1.53s」, 「加入复合片段」 from the source monitor fills exactly the rest (「正好填满」), Ctrl+C / Ctrl+V shows 「超出 1.53s」 with the hatched overflow, trimming snaps to 「空缺结束」, dragging reorders pieces, 取消 asks before discarding (also after a reload), 确定 fills the track (「复合片段 · 2 段」 on V2, the 待人工补 flag gone); copy/paste of V2 shots at the playhead; no emoji left on buttons. Found and fixed during that check: the V2 label showed the first piece's file name, a 1-frame sliver next to the gap was left behind, the discard dialog had two 「取消」 buttons, the draft's undo history was lost on reload.
+
+Installed-app bug report (v0.5.0): 审片 failed with `Module build failed: EISDIR … read` on one project. Not reproducible afterwards with the installed runtime, bundler, sources and the same project path, nor with the installed server on a copy of an acceptance project (it rendered fine). Bundling is hardened instead (see PREFLIGHT 2027-01-04): serialised with the working directory restored, explicit folder imports, failing files logged, one clean retry without the webpack cache.
+
+Known issues:
+- Moving videos (运镜 on a video), captions, keyframes, layout moves and transitions still render through Remotion (now with one browser per job and 2–4 shots at once).
+- Semantic candidates need an embedding model on the new `embed` route; with the mock they are skipped.
+- The EISDIR root cause is not confirmed; if it comes back, the job log now names the file that failed.
+
 ## Feedback round 2: B-roll precision, taste, manual fills, V2 multi-select (`pnpm accept:broll`, 2027-01-03)
 
 **45/45 checks passed** (323 s). Regression: `pnpm accept:post` 24/24, `pnpm accept:voice` 23/23, `pnpm accept:slice2` 16/16, `pnpm test` 83/83 (12 new unit tests: clip pieces, piece-level picks, flawed frames, 想要/不要/不用/rejected pieces, second piece for long sentences, confidence through placements; shotSwap, shotMove, multi move/clear, locked refusals).

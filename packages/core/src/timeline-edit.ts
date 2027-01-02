@@ -26,6 +26,28 @@ export const TimelineOpSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('shotMove'), shotIds: z.array(z.string()).min(1), delta: z.number().int() }),
   /** swap what two shots show; each slot keeps its time, words and transitions */
   z.object({ op: z.literal('shotSwap'), a: z.string(), b: z.string() }),
+  /** paste copied picture shots at a frame (each at its offset from the first, same length); covers what is there */
+  z.object({
+    op: z.literal('shotPaste'),
+    frame: z.number().int(),
+    items: z
+      .array(
+        z.object({
+          offset: z.number().int().min(0),
+          length: z.number().int().positive(),
+          visualType: z.string(),
+          layout: z.enum(['overlay', 'fullframe']).default('fullframe'),
+          effectId: z.string().optional(),
+          params: z.record(z.string(), z.unknown()).default({}),
+          assetIds: z.array(z.string()).default([]),
+          intentNote: z.string().default(''),
+          transitionIn: z.object({ type: z.string(), durationFrames: z.number().int() }).optional(),
+          transitionOut: z.object({ type: z.string(), durationFrames: z.number().int() }).optional(),
+        }),
+      )
+      .min(1)
+      .max(100),
+  }),
   /** lay a B-roll / image over [startFrame, endFrame) of the picture track */
   z.object({
     op: z.literal('placeMedia'),
@@ -399,7 +421,7 @@ export function applyTimelineOp(input: EditState, rawOp: TimelineOp, ctx: EditCo
   }
 
   // ---------------------------------------------------------------- picture track (shots tile the timeline)
-  if (op.op === 'shotBounds' || op.op === 'shotSplit' || op.op === 'shotClear' || op.op === 'placeMedia' || op.op === 'shotMove' || op.op === 'shotSwap') {
+  if (op.op === 'shotBounds' || op.op === 'shotSplit' || op.op === 'shotClear' || op.op === 'placeMedia' || op.op === 'shotMove' || op.op === 'shotSwap' || op.op === 'shotPaste') {
     if (!st.shotPlan) st.shotPlan = emptyShotPlan(tl, ctx.now);
     const plan = st.shotPlan;
     const before = clone(plan.shots);
@@ -451,6 +473,35 @@ export function applyTimelineOp(input: EditState, rawOp: TimelineOp, ctx: EditCo
         if (hit) throw new EditError(`镜头 ${hit.id} 已锁定，不能被盖住`);
         shots = shots.filter((x) => !inside.includes(x));
         shots.push({ ...c, startFrame: a, endFrame: b, text: inside.map((x) => x.text).join('') });
+      }
+    } else if (op.op === 'shotPaste') {
+      for (const it of [...op.items].sort((x, y) => x.offset - y.offset)) {
+        const a = clamp(op.frame + it.offset, 0, D - 1);
+        const b = clamp(a + it.length, a + 1, D);
+        if (a >= D - 1 && it.offset > 0) break;
+        splitShotAt(shots, a);
+        splitShotAt(shots, b);
+        const inside = shots.filter((x) => x.startFrame >= a && x.endFrame <= b);
+        const hit = inside.find((x) => x.locked);
+        if (hit) throw new EditError(`镜头 ${hit.id} 已锁定，不能粘贴到这里`);
+        const id = inside[0]?.id ?? nextShotId(shots);
+        const text = inside.map((x) => x.text).join('');
+        shots = shots.filter((x) => !inside.includes(x));
+        const shot: Shot = {
+          ...speakerShot(id, a, b, text),
+          intent: 'space',
+          visualType: it.visualType as Shot['visualType'],
+          layout: it.layout,
+          effectId: it.effectId,
+          params: clone(it.params),
+          assetIds: [...it.assetIds],
+          intentNote: it.intentNote,
+          notes: '粘贴的画面',
+        };
+        if (it.transitionIn) shot.transitionIn = it.transitionIn as Shot['transitionIn'];
+        if (it.transitionOut) shot.transitionOut = it.transitionOut as Shot['transitionOut'];
+        shots.push(shot);
+        shots.sort((x, y) => x.startFrame - y.startFrame);
       }
     } else if (op.op === 'shotSwap') {
       const A = shots.find((x) => x.id === op.a);

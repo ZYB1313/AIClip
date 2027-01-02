@@ -68,8 +68,12 @@ export const BrollPrefsSchema = z.object({
   /** never used by auto B-roll (still usable by hand) */
   avoidAssetIds: z.array(z.string()).max(500).default([]),
   rejects: z.array(BrollRejectSchema).max(300).default([]),
+  /** pieces the user chose by hand for a sentence (manual fills, compound clips): a taste to learn from */
+  examples: z.array(BrollRejectSchema).max(200).default([]),
   /** picks below this confidence are left to the user (relevant mode) or flagged 待人工 (every-sentence mode) */
   minConfidence: z.number().min(0).max(1).default(0.35),
+  /** repeated pictures: avoid = once per video unless nothing else fits; some = again when the words come back to the same thing (callbacks, same subject) or nothing nearly as good is left; free = no limit */
+  repeat: z.enum(['avoid', 'some', 'free']).default('some'),
 });
 export type BrollPrefs = z.infer<typeof BrollPrefsSchema>;
 
@@ -143,8 +147,23 @@ export const FootageAnalysisSchema = z.object({
   summary: z.string().default(''),
   tags: z.array(z.string()).default([]),
   /** what is on screen around a time (seconds into the clip) */
-  moments: z.array(z.object({ t: z.number().nonnegative(), text: z.string(), /** 模糊 / 黑屏 / 转场… (avoid showing) */ flaw: z.string().optional() })).default([]),
-  /** how densely the clip was looked at: 1 = a few frames (≤ v0.4), 2 = every ~2.5 s with flaws */
+  moments: z
+    .array(
+      z.object({
+        t: z.number().nonnegative(),
+        text: z.string(),
+        /** 模糊 / 黑屏 / 转场… (avoid showing) */
+        flaw: z.string().optional(),
+        /** text readable on screen (UI, captions, signs) */
+        ocr: z.string().optional(),
+        /** 特写 / 近景 / 中景 / 全景 / 航拍 */
+        shot: z.string().optional(),
+      }),
+    )
+    .default([]),
+  /** picture changes (seconds) found by scene detection; pieces of the clip end there */
+  cuts: z.array(z.number().nonnegative()).default([]),
+  /** how densely the clip was looked at: 1 = a few frames (≤ v0.4), 2 = every ~2.5 s with flaws, 3 = every shot (scene detection) with structured lines */
   detail: z.number().int().default(1),
   analyzedAt: isoDate,
 });
@@ -496,7 +515,7 @@ export type QaReport = z.infer<typeof QaReportSchema>;
 // ---------------------------------------------------------------- effect manifest.json
 export const ParamSpecSchema = z.object({
   /** text = multi-line; enum = options; asset = assetId (resolved to { src, kind } at render); keyframes / layers = structured editors */
-  type: z.enum(['string', 'text', 'number', 'boolean', 'color', 'enum', 'string[]', 'number[]', 'asset', 'keyframes', 'layers']),
+  type: z.enum(['string', 'text', 'number', 'boolean', 'color', 'enum', 'string[]', 'number[]', 'asset', 'keyframes', 'layers', 'clips']),
   default: z.unknown().optional(),
   /** short field label shown in the inspector */
   label: z.string().optional(),

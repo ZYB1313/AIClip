@@ -121,7 +121,7 @@ export interface ProviderConfig {
   label: string;
   baseUrl?: string;
   /** model ids are user settings, never hard-coded */
-  models: { llm?: string; vlm?: string; stt?: string; tts?: string };
+  models: { llm?: string; vlm?: string; stt?: string; tts?: string; embed?: string };
   /** speech-to-text dialect; when missing it is guessed from the base URL and model id */
   sttDialect?: SttDialect;
   /** default text-to-speech voice id, and voice ids offered in the UI */
@@ -132,7 +132,15 @@ export interface ProviderConfig {
   httpProxy?: string;
 }
 
-export type TaskRoute = 'stt' | 'tts' | 'llm.plan' | 'llm.bulk' | 'vlm';
+export type TaskRoute = 'stt' | 'tts' | 'llm.plan' | 'llm.bulk' | 'vlm' | 'embed';
+
+/** Text embeddings (semantic search). OpenAI-compatible `/embeddings`; the mock hashes character pairs. */
+export interface EmbedProvider {
+  readonly id: string;
+  readonly model: string;
+  readonly mock: boolean;
+  embed(texts: string[]): Promise<AiResult<{ vectors: number[][] }>>;
+}
 
 export function sttDialectOf(cfg: Pick<ProviderConfig, 'sttDialect' | 'baseUrl' | 'models'>): SttDialect {
   if (cfg.sttDialect) return cfg.sttDialect;

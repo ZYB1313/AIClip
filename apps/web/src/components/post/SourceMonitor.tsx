@@ -3,6 +3,7 @@ import { formatTimecode, type Asset, type Shot, type TimelineOp } from '@aiclip/
 import { fileUrl } from '../../api';
 import { zh } from '../../i18n/zh';
 import { ASSET_MIME, type AssetDrag } from './TimelineEditor';
+import { Icon } from '../Icon';
 
 const t = zh.post;
 const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -12,7 +13,7 @@ const r2 = (x: number) => Math.round(x * 100) / 100;
  * described moment), then fill the slot selected on V2 with it, put it at the playhead, or drag it onto V2.
  * This is the manual fallback where the auto B-roll could not find a fitting picture.
  */
-export function SourceMonitor(props: { projectId: string; asset: Asset; fps: number; frame: number; duration: number; target: Shot | null; onOp: (op: TimelineOp) => Promise<void>; onDone?: () => void }) {
+export function SourceMonitor(props: { projectId: string; asset: Asset; fps: number; frame: number; duration: number; target: Shot | null; onOp: (op: TimelineOp) => Promise<unknown>; onDone?: () => void; onAdd?: (p: { media: string; in: number; out: number; fit?: 'cover' | 'contain' }) => void; gapLeft?: number }) {
   const { asset: a, fps } = props;
   const still = ['image', 'screenshot'].includes(a.kind) || !a.probe.hasVideo || a.probe.duration < 0.3;
   const dur = still ? 0 : a.probe.duration;
@@ -123,7 +124,7 @@ export function SourceMonitor(props: { projectId: string; asset: Asset; fps: num
           </div>
           <div className="flex items-center gap-1.5 text-[11px] flex-wrap">
             <button className="btn btn-sm" onClick={() => (playing ? video.current?.pause() : void video.current?.play())}>
-              {playing ? '❚❚' : '▶'}
+              <Icon name={playing ? 'pause' : 'play'} />
             </button>
             <span className="tc text-ink">{formatTimecode(time, 2)}</span>
             <span className="tc text-faint">/ {formatTimecode(dur, 1)}</span>
@@ -153,7 +154,23 @@ export function SourceMonitor(props: { projectId: string; asset: Asset; fps: num
           ) : null}
         </>
       )}
-      <div className="flex items-center gap-1.5 flex-wrap border-t border-line pt-2">
+      {props.onAdd && (
+        <div className="flex items-center gap-2 flex-wrap border-t border-line pt-2">
+          <button
+            className="btn btn-sm btn-primary"
+            onClick={() => {
+              const left = props.gapLeft && props.gapLeft > 0.3 ? props.gapLeft : 3;
+              const len = pieceSec ?? (still ? left : Math.min(dur - from, left));
+              props.onAdd!({ media: a.id, in: r2(from), out: r2(from + Math.max(0.2, len)), ...(screen ? { fit: 'contain' as const } : {}) });
+            }}
+          >
+            <Icon name="plus" /> {t.addToCompound}
+            {pieceSec !== null ? ` (${pieceSec.toFixed(1)}s)` : ''}
+          </button>
+          <span className="text-[10px] text-faint">{props.gapLeft && props.gapLeft > 0.05 ? zh.post.compound.short(`${props.gapLeft.toFixed(2)}s`) : zh.post.compound.exact}</span>
+        </div>
+      )}
+      <div className={`flex items-center gap-1.5 flex-wrap border-t border-line pt-2 ${props.onAdd ? 'hidden' : ''}`}>
         <button
           className="btn btn-sm btn-primary"
           disabled={!slot || slot.locked}
@@ -173,7 +190,7 @@ export function SourceMonitor(props: { projectId: string; asset: Asset; fps: num
             e.dataTransfer.effectAllowed = 'copy';
           }}
         >
-          ⠿ {t.dragRange}
+          <Icon name="grip" /> {t.dragRange}
         </span>
       </div>
       {!slot && <div className="text-[10px] text-faint">{t.sourceHint}</div>}

@@ -12,7 +12,7 @@ interface Provider {
   kind: 'mock' | 'openai-compatible' | 'anthropic';
   label: string;
   baseUrl?: string;
-  models: { llm?: string; vlm?: string; stt?: string; tts?: string };
+  models: { llm?: string; vlm?: string; stt?: string; tts?: string; embed?: string };
   sttDialect?: 'openai' | 'glm';
   ttsVoice?: string;
   ttsVoices?: string[];
@@ -178,14 +178,14 @@ export function Settings() {
               </label>
               {p.kind !== 'mock' && (
                 <>
-                  {(['llm', 'vlm', 'stt', 'tts'] as const).map((m) => (
+                  {(['llm', 'vlm', 'stt', 'tts', 'embed'] as const).map((m) => (
                     <label key={m}>
                       <span className="label">{t[m]}</span>
                       <input
                         className="input"
                         value={p.models[m] ?? ''}
-                        disabled={(m === 'stt' || m === 'tts') && p.kind === 'anthropic'}
-                        placeholder={m === 'stt' ? 'glm-asr-2512 / whisper-1' : m === 'tts' ? 'glm-tts / tts-1' : ''}
+                        disabled={(m === 'stt' || m === 'tts' || m === 'embed') && p.kind === 'anthropic'}
+                        placeholder={m === 'stt' ? 'glm-asr-2512 / whisper-1' : m === 'tts' ? 'glm-tts / tts-1' : m === 'embed' ? 'embedding-3 / text-embedding-3-small' : ''}
                         onChange={(e) => upd(i, { models: { ...p.models, [m]: e.target.value || undefined } })}
                       />
                     </label>
@@ -258,7 +258,7 @@ export function Settings() {
           <div>
             <h3 className="label mt-2">{t.routes}</h3>
             <div className="grid grid-cols-5 gap-2">
-              {(['stt', 'tts', 'llm.plan', 'llm.bulk', 'vlm'] as const).map((r) => (
+              {(['stt', 'tts', 'llm.plan', 'llm.bulk', 'vlm', 'embed'] as const).map((r) => (
                 <label key={r}>
                   <span className="label">{t.routeNames[r]}</span>
                   <select className="input" value={s.ai.routes[r] ?? 'mock'} onChange={(e) => setS({ ...s, ai: { ...s.ai, routes: { ...s.ai.routes, [r]: e.target.value } } })}>

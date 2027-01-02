@@ -2,7 +2,8 @@
 import type { FastifyInstance } from 'fastify';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { applyTimelineOp, captionDisplayText, CaptionsFileSchema, EditError, emptyShotPlan, FILES, secToFrame, TimelineOpSchema, type EditState } from '@aiclip/core';
+import { applyTimelineOp, BrollPrefsSchema, captionDisplayText, CaptionsFileSchema, EditError, emptyShotPlan, FILES, secToFrame, TimelineOpSchema, type EditState } from '@aiclip/core';
+import { sentencesUnder } from '../workflows/footage';
 import { nowIso, readJsonIf } from '../fsutil';
 import type { ProjectHandle } from '../projects';
 import { mediaUrl } from '../render';
@@ -25,6 +26,9 @@ const OP_LABEL: Record<string, string> = {
   shotSplit: '切开镜头',
   shotClear: '移除画面/动效',
   placeMedia: '放入画面素材',
+  shotMove: '平移画面',
+  shotSwap: '画面换位置',
+  shotPaste: '粘贴画面',
   captionEdit: '修改字幕',
   captionSplit: '拆分字幕',
   captionMerge: '合并字幕',
@@ -34,6 +38,28 @@ const OP_LABEL: Record<string, string> = {
 };
 
 export async function timelineRoutes(app: FastifyInstance, s: Services) {
+  /**
+   * A piece placed by hand under some sentences is the user's taste: kept in brollPrefs.examples (newest 200)
+   * so the auto B-roll prefers it for similar sentences. Compound clips give one example per piece.
+   */
+  const rememberExample = (h: ProjectHandle, op: { assetId: string; startFrame: number; endFrame: number; effectId?: string; params?: Record<string, unknown> }, fps: number) => {
+    const texts = sentencesUnder(h, op.startFrame, op.endFrame);
+    if (!texts.length) return;
+    const text = texts.join('').slice(0, 400);
+    const p = op.params ?? {};
+    const pieces: { assetId: string; start: number; end: number }[] = [];
+    if (op.effectId === 'broll-compound' && Array.isArray(p.pieces)) {
+      for (const x of p.pieces as { media?: unknown; in?: unknown; out?: unknown }[]) if (typeof x.media === 'string') pieces.push({ assetId: x.media, start: Number(x.in) || 0, end: Number(x.out) || 0 });
+    } else {
+      const start = Number(p.mediaStart) || 0;
+      pieces.push({ assetId: op.assetId, start, end: Math.round((start + (op.endFrame - op.startFrame) / fps) * 100) / 100 });
+    }
+    s.projects.update(h, (proj) => {
+      const prefs = BrollPrefsSchema.parse(proj.brollPrefs ?? {});
+      prefs.examples = [...prefs.examples, ...pieces.slice(0, 6).map((x) => ({ ...x, text, at: nowIso() }))].slice(-200);
+      proj.brollPrefs = prefs;
+    });
+  };
   const guard = (h: ProjectHandle) => {
     const p = s.projects.read(h);
     if (!p.gates.roughcutLocked) throw conflict('先在粗剪里锁定粗剪');
@@ -61,7 +87,9 @@ export async function timelineRoutes(app: FastifyInstance, s: Services) {
       if (e instanceof EditError) throw Object.assign(new Error(e.message), { statusCode: 409 });
       throw e;
     }
-    const version = commitEdit(h, before, after, OP_LABEL[op.op] ?? op.op);
+    const compound = op.op === 'placeMedia' && op.effectId === 'broll-compound';
+    const version = commitEdit(h, before, after, compound ? '填入复合片段' : (OP_LABEL[op.op] ?? op.op));
+    if (op.op === 'placeMedia' && op.note?.startsWith('手动')) rememberExample(h, op, before.timeline.fps);
     req.log.info({ project: h.id, op: op.op, version }, 'timeline edit');
     return { ...loadState(h), history: history(h), label: OP_LABEL[op.op] };
   });

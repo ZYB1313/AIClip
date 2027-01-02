@@ -5,6 +5,7 @@ import { api, isActive, latestJob } from '../api';
 import { zh } from '../i18n/zh';
 import { useUi } from '../store';
 import { JobLine } from './Jobs';
+import { Icon } from './Icon';
 
 const t = zh.post;
 
@@ -50,7 +51,7 @@ export function AutoBroll({ projectId, jobs, disabled, prefs }: { projectId: str
   const base = BrollPrefsSchema.parse(prefs ?? {});
   const [draft, setDraft] = useState<BrollPrefs>(base);
   useEffect(() => setDraft(BrollPrefsSchema.parse(prefs ?? {})), [JSON.stringify(prefs)]);
-  const dirty = draft.want !== base.want || draft.avoid !== base.avoid || draft.minConfidence !== base.minConfidence;
+  const dirty = draft.want !== base.want || draft.avoid !== base.avoid || draft.minConfidence !== base.minConfidence || draft.repeat !== base.repeat;
   const save = async (next: BrollPrefs, msg = t.prefsSaved) => {
     try {
       await api('PATCH', `/api/projects/${projectId}`, { brollPrefs: next });
@@ -72,7 +73,7 @@ export function AutoBroll({ projectId, jobs, disabled, prefs }: { projectId: str
             void api('POST', `/api/projects/${projectId}/broll/match`, { mode, verify }).catch((e: Error) => notify(e.message, 'error'));
           }}
         >
-          ⚡ {t.autoBroll}
+          <Icon name="bolt" /> {t.autoBroll}
         </button>
         <select className="input !h-7 !w-auto !text-[11px]" value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
           {(['auto', 'all', 'relevant'] as const).map((m) => (
@@ -98,6 +99,17 @@ export function AutoBroll({ projectId, jobs, disabled, prefs }: { projectId: str
             <span className="label">{t.prefsAvoid}</span>
             <textarea className="textarea h-16 text-[12px]" placeholder={t.prefsAvoidPh} value={draft.avoid} onChange={(e) => setDraft({ ...draft, avoid: e.target.value })} />
           </label>
+          <div className="flex items-center gap-2 text-[11px]">
+            <span className="text-mute">{t.prefsRepeat}</span>
+            <select className="input !h-7 !w-auto !text-[11px]" value={draft.repeat} onChange={(e) => setDraft({ ...draft, repeat: e.target.value as BrollPrefs['repeat'] })} title={t.prefsRepeatHint[draft.repeat]}>
+              {(['avoid', 'some', 'free'] as const).map((r) => (
+                <option key={r} value={r}>
+                  {t.prefsRepeatOpt[r]}
+                </option>
+              ))}
+            </select>
+            <span className="text-faint text-[10px] truncate">{t.prefsRepeatHint[draft.repeat]}</span>
+          </div>
           <div className="flex items-center gap-2 text-[11px]">
             <span className="text-mute">{t.prefsMin}</span>
             <input type="range" min={0} max={0.9} step={0.05} value={draft.minConfidence} onChange={(e) => setDraft({ ...draft, minConfidence: Number(e.target.value) })} className="w-24 accent-[var(--color-accent)]" />
@@ -146,11 +158,11 @@ export function AssetPrefToggles({ projectId, assetId, prefs }: { projectId: str
   };
   return (
     <span className="flex gap-1" onClick={(e) => e.stopPropagation()}>
-      <button className={`text-[10px] px-1 border ${prefer ? 'border-ok text-ok' : 'border-line text-faint hover:text-ink'}`} title={t.prefer} onClick={() => void set('prefer')}>
-        👍
+      <button className={`text-[10px] px-1 leading-4 border ${prefer ? 'border-ok text-ok' : 'border-line text-faint hover:text-ink'}`} title={t.preferHint} onClick={() => void set('prefer')}>
+        {t.prefer}
       </button>
-      <button className={`text-[10px] px-1 border ${avoid ? 'border-danger text-danger' : 'border-line text-faint hover:text-ink'}`} title={t.avoidAsset} onClick={() => void set('avoid')}>
-        🚫
+      <button className={`text-[10px] px-1 leading-4 border ${avoid ? 'border-danger text-danger' : 'border-line text-faint hover:text-ink'}`} title={t.avoidAssetHint} onClick={() => void set('avoid')}>
+        {t.avoidAsset}
       </button>
     </span>
   );

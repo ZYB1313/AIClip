@@ -5,6 +5,7 @@ import { api } from '../api';
 import { zh } from '../i18n/zh';
 import { useUi } from '../store';
 import { usePersistentOpen } from './AssetActions';
+import { Icon } from './Icon';
 
 const t = zh.transcription;
 
@@ -19,7 +20,7 @@ export function ReplaceRows({ rows, onChange }: { rows: Replacement[]; onChange:
           <span className="text-mute">→</span>
           <input className="input !h-7 text-xs flex-1" placeholder={t.to} value={r.to} onChange={(e) => set(i, { to: e.target.value })} />
           <button className="text-faint hover:text-danger px-1" onClick={() => onChange(rows.filter((_, k) => k !== i))}>
-            ✕
+            <Icon name="close" size={11} />
           </button>
         </div>
       ))}
@@ -75,7 +76,7 @@ export function TranscriptionSettings({ projectId, project, compact = false }: {
   return (
     <div className={`panel ${compact ? 'bg-panel2' : ''} p-2.5 space-y-2 text-xs`}>
       <button className="flex items-center gap-2 w-full text-left" onClick={() => setOpen(!open)}>
-        <span className={`text-mute text-[10px] inline-block transition-transform ${open ? 'rotate-90' : ''}`}>▶</span>
+        <span className={`text-mute inline-block transition-transform ${open ? 'rotate-90' : ''}`}><Icon name="play" size={9} /></span>
         <span className="text-[13px] text-ink">{t.title}</span>
         {n > 0 && <span className="chip">{n}</span>}
       </button>

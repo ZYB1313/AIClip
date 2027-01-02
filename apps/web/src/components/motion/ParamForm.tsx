@@ -338,6 +338,19 @@ export function ParamForm({ effect, params, onChange, projectId, assets, disable
         return <AssetPicker projectId={projectId} assets={assets} accept={spec.accept} value={typeof v === 'string' ? v : undefined} disabled={disabled} onChange={(id) => set(k, id)} />;
       case 'keyframes':
         return <KeyframeEditor value={Array.isArray(v) ? (v as Keyframe[]) : []} onChange={(x) => set(k, x)} disabled={disabled} />;
+      case 'clips': {
+        const list = Array.isArray(v) ? (v as { media?: string; in?: number; out?: number }[]) : [];
+        return (
+          <div className="text-[11px] text-mute space-y-0.5">
+            {list.map((x, i) => (
+              <div key={i} className="truncate">
+                {i + 1}. {assets.find((a) => a.id === x.media)?.originalName ?? x.media} · {Number(x.in ?? 0).toFixed(1)}–{Number(x.out ?? 0).toFixed(1)}s
+              </div>
+            ))}
+            <div className="text-faint">在时间线上选中这个镜头，点「复合片段剪辑」修改。</div>
+          </div>
+        );
+      }
       case 'layers':
         return <LayersEditor projectId={projectId} assets={assets} value={Array.isArray(v) ? (v as Layer[]) : []} onChange={(x) => set(k, x)} disabled={disabled} />;
       default:

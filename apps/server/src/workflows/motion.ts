@@ -7,7 +7,8 @@ import { assertShotTransition, DIRS, FILES, ShotPlanSchema, type EffectManifest,
 import type { JobContext } from '../jobs';
 import { hashJson, nowIso, toRel, writeJsonVersioned } from '../fsutil';
 import type { ProjectHandle } from '../projects';
-import { bundleProject, mediaUrl, motionRoot, renderShot, sourceHash } from '../render';
+import { bundleProject, mediaUrl, motionRoot, pool, renderShot, SharedBrowser, shotParallelism, sourceHash } from '../render';
+import { fastPieces, renderFast, stillsFrom } from '../fastshot';
 import { readTimeline } from './roughcut';
 import { gateway, type Services } from './services';
 import { loadEffects, loadShotPlan } from './storyboard';
@@ -71,6 +72,10 @@ export function paramsZod(m: EffectManifest): ZodType<Record<string, unknown>> {
         break;
       case 'layers':
         t = z.array(LayerZ).max(12);
+        break;
+      case 'clips':
+        // compound clip pieces: assetId + in/out seconds, played in order
+        t = z.array(z.object({ media: z.string(), in: z.coerce.number().min(0), out: z.coerce.number().positive(), fit: z.enum(['cover', 'contain']).optional() })).max(60);
         break;
       default:
         // string, text, color, asset (an assetId, resolved to a media URL at render time)
@@ -182,6 +187,16 @@ export function writeShotRegistry(projectRoot: string, plan: ShotPlan) {
   writeFileSync(join(motionRoot(projectRoot), 'src', 'shots', 'index.ts'), lines.join('\n'));
 }
 
+/** a shot whose generation failed goes back to planned, with the reason in its notes */
+function failShot(h: ProjectHandle, id: string, e: unknown) {
+  const fresh = loadShotPlan(h);
+  const target = fresh?.shots.find((x) => x.id === id);
+  if (!fresh || !target) return;
+  target.status = 'planned';
+  target.notes = `生成失败：${(e as Error).message.slice(0, 300)}`;
+  savePlan(h, fresh);
+}
+
 export function savePlan(h: ProjectHandle, plan: ShotPlan) {
   plan.updatedAt = nowIso();
   return writeJsonVersioned(h.root, FILES.shotPlan, ShotPlanSchema, plan);
@@ -198,6 +213,8 @@ export function shotGenerateHandler(s: Services) {
     const effects = loadEffects(h.root);
     const feedback = String(ctx.params.feedback ?? '');
     const done: string[] = [];
+    // 1. one by one: validate template params, or have the model write a component (cheap, or needs the plan in order)
+    const work: string[] = [];
     for (let n = 0; n < wanted.length; n++) {
       plan = loadShotPlan(h)!;
       const shot = plan.shots.find((x) => x.id === wanted[n]);
@@ -206,9 +223,7 @@ export function shotGenerateHandler(s: Services) {
         ctx.log(`${shot.id}: locked, skipped`, 'warn');
         continue;
       }
-      const base = n / wanted.length;
-      const span = 1 / wanted.length;
-      ctx.progress(base, `${shot.id}：准备`);
+      ctx.progress((n / wanted.length) * 0.1, `${shot.id}：准备`);
       if (shot.visualType === 'speaker' && !shot.effectId && !shot.customComponent) {
         shot.status = 'approved';
         savePlan(h, plan);
@@ -218,11 +233,11 @@ export function shotGenerateHandler(s: Services) {
       shot.status = 'generating';
       savePlan(h, plan);
       try {
-        // 1. template: validate params; otherwise write a component
         const effect = effects.find((e) => e.id === shot.effectId);
         if (effect && !shot.customComponent) {
           shot.params = paramsZod(effect).parse(shot.params);
           ctx.log(`${shot.id}: template ${effect.id} with ${JSON.stringify(shot.params)}`);
+          savePlan(h, plan);
         } else {
           ctx.ensureBudget();
           const rel = shot.customComponent ?? `${DIRS.motion}/remotion/src/shots/${shot.id}.tsx`;
@@ -242,34 +257,70 @@ export function shotGenerateHandler(s: Services) {
           writeShotRegistry(h.root, plan);
           ctx.log(`${shot.id}: wrote ${rel}${res.source.mock ? ' (mock template)' : ''}`);
         }
-        // 2. bundle (cached by source hash) and render 4 stills + 720p preview
-        ctx.progress(base + span * 0.1, `${shot.id}：打包动效工程`);
-        const serveUrl = await bundleProject(h.root, (p) => ctx.progress(base + span * (0.1 + p * 0.2)));
-        const props = shotProps(s, h, tl, shot, 'proxy', 1);
-        const dur = props.durationInFrames;
-        const rev = shot.revision + 1;
-        const dir = join(h.root, DIRS.review, 'shot_previews');
-        const stem = `${shot.id}_r${rev}`;
-        const stills = [0.1, 0.35, 0.65, 0.9].map((f, i) => ({ frame: Math.round(dur * f), out: join(dir, `${stem}_f${i + 1}.jpg`) }));
-        const out = join(dir, `${stem}.mp4`);
-        ctx.progress(base + span * 0.3, `${shot.id}：渲染预览`);
-        await renderShot({ serveUrl, props, outMp4: out, stills, scale: 720 / Math.min(tl.width, tl.height), crf: 23, concurrency: 2, signal: ctx.signal, onProgress: (p) => ctx.progress(base + span * (0.35 + p * 0.65), `${shot.id}：渲染预览`) });
-        const fresh = loadShotPlan(h)!;
-        const target = fresh.shots.find((x) => x.id === shot.id)!;
-        Object.assign(target, { params: shot.params, customComponent: shot.customComponent, revision: rev, status: 'needs_review' as const, preview: { path: toRel(h.root, out), hash: hashJson({ props, src: sourceHash(h.root) }), stills: stills.map((x) => toRel(h.root, x.out)), renderedAt: nowIso() } });
-        savePlan(h, fresh);
-        done.push(shot.id);
+        work.push(shot.id);
       } catch (e) {
-        const fresh = loadShotPlan(h)!;
-        const target = fresh.shots.find((x) => x.id === shot.id);
-        if (target) {
-          target.status = 'planned';
-          target.notes = `生成失败：${(e as Error).message.slice(0, 300)}`;
-          savePlan(h, fresh);
-        }
+        failShot(h, shot.id, e);
         throw e;
       }
     }
+
+    // 2. render: plain footage shots straight through FFmpeg, the rest with Remotion (one shared browser);
+    //    several shots at once. Plan writes are synchronous (load → change → save), so they never interleave.
+    const assets = s.projects.assets(h).assets;
+    const browser = new SharedBrowser();
+    let serve: Promise<string> | null = null;
+    const bundle = () => (serve ??= bundleProject(h.root, undefined, (m) => ctx.log(m, 'warn')));
+    const progress = new Map<string, number>();
+    const report = (id: string, p: number, label: string) => {
+      progress.set(id, p);
+      ctx.progress(0.1 + (0.9 * [...progress.values()].reduce((n, x) => n + x, 0)) / Math.max(1, work.length), label);
+    };
+    let fast = 0;
+    const t0 = Date.now();
+    try {
+      await pool(work, shotParallelism(), async (id) => {
+        const shot = loadShotPlan(h)!.shots.find((x) => x.id === id);
+        if (!shot) return;
+        try {
+          const props = shotProps(s, h, tl, shot, 'proxy', 1);
+          const dur = props.durationInFrames;
+          const rev = shot.revision + 1;
+          const dir = join(h.root, DIRS.review, 'shot_previews');
+          const stem = `${shot.id}_r${rev}`;
+          const stills = [0.1, 0.35, 0.65, 0.9].map((f, i) => ({ frame: Math.round(dur * f), out: join(dir, `${stem}_f${i + 1}.jpg`) }));
+          const out = join(dir, `${stem}.mp4`);
+          const scale = 720 / Math.min(tl.width, tl.height);
+          const pieces = fastPieces(shot, assets, tl.fps, 'proxy', (rel) => s.projects.abs(h, rel));
+          let engine = 'remotion';
+          if (pieces) {
+            report(id, 0.05, `${shot.id}：剪素材（FFmpeg）`);
+            await renderFast({ pieces, width: tl.width * scale, height: tl.height * scale, fps: tl.fps, frames: dur, out, crf: 23, compound: shot.effectId === 'broll-compound', signal: ctx.signal, onProgress: (p) => report(id, 0.05 + p * 0.85, `${shot.id}：剪素材（FFmpeg）`) });
+            await stillsFrom(out, stills, tl.fps);
+            engine = 'ffmpeg';
+            fast++;
+          } else {
+            report(id, 0.02, `${shot.id}：打包动效工程`);
+            const serveUrl = await bundle();
+            report(id, 0.1, `${shot.id}：渲染预览`);
+            await renderShot({ serveUrl, props, outMp4: out, stills, scale, crf: 23, concurrency: 2, browser, signal: ctx.signal, onProgress: (p) => report(id, 0.1 + p * 0.9, `${shot.id}：渲染预览`) });
+          }
+          const fresh = loadShotPlan(h)!;
+          const target = fresh.shots.find((x) => x.id === shot.id);
+          if (!target) return;
+          Object.assign(target, { params: shot.params, customComponent: shot.customComponent, revision: rev, status: 'needs_review' as const, preview: { path: toRel(h.root, out), hash: hashJson({ props, src: sourceHash(h.root) }), stills: stills.map((x) => toRel(h.root, x.out)), renderedAt: nowIso() } });
+          savePlan(h, fresh);
+          done.push(shot.id);
+          report(id, 1, `${shot.id}：完成`);
+          ctx.log(`${shot.id}: rendered (${engine})`);
+        } catch (e) {
+          failShot(h, id, e);
+          throw e;
+        }
+      });
+    } finally {
+      await browser.close();
+    }
+    if (work.length) ctx.log(`渲染 ${done.length} 个镜头用了 ${((Date.now() - t0) / 1000).toFixed(1)} 秒：${fast} 个纯素材镜头直接用 FFmpeg 剪，${done.length - fast} 个用 Remotion（同时 ${shotParallelism()} 个）`);
     if (done.length) s.projects.update(h, (p) => void (p.stage = p.stage === 'storyboard' ? 'generating' : p.stage));
     return { artifacts: done.map((id) => `${DIRS.review}/shot_previews/${id}`), message: done.length ? `已生成 ${done.join('、')} 的预览` : '没有需要生成的镜头' };
   };

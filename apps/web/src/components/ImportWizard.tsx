@@ -4,6 +4,7 @@ import { FILES, formatTimecode, type Asset, type AssetKind } from '@aiclip/core'
 import { api } from '../api';
 import { zh } from '../i18n/zh';
 import { useUi } from '../store';
+import { Icon } from './Icon';
 
 const t = zh.wizard;
 
@@ -247,7 +248,7 @@ export function ImportWizard({ projectId, assets, initial, onClose, preferVisual
                     ↓
                   </button>
                   <button className="text-faint hover:text-danger px-1" onClick={(e) => (e.stopPropagation(), setItems(items.filter((y) => y.key !== x.key)))}>
-                    ✕
+                    <Icon name="close" size={11} />
                   </button>
                 </li>
               ))}

@@ -4,6 +4,7 @@ import type { Asset } from '@aiclip/core';
 import { api } from '../api';
 import { zh } from '../i18n/zh';
 import { ask, useUi } from '../store';
+import { Icon } from './Icon';
 
 /** Delete an asset after asking; the server refuses while the timeline, a shot or the music still uses it. */
 export function useDeleteAsset(projectId: string) {
@@ -33,7 +34,7 @@ export function DeleteButton({ onClick, className = '' }: { onClick: () => void;
         onClick();
       }}
     >
-      ✕
+      <Icon name="close" size={11} />
     </button>
   );
 }
@@ -61,7 +62,7 @@ export function Fold({ id, title, count, extra, children, initial = true, classN
     <section className={`panel p-3 ${open ? 'space-y-2' : ''} ${className}`}>
       <div className="flex items-center gap-2">
         <button className="flex items-baseline gap-2 text-left" onClick={() => setOpen(!open)} title={open ? zh.media.collapse : zh.media.expand}>
-          <span className={`text-mute text-[10px] inline-block transition-transform ${open ? 'rotate-90' : ''}`}>▶</span>
+          <span className={`text-mute inline-block transition-transform ${open ? 'rotate-90' : ''}`}><Icon name="play" size={9} /></span>
           <span className="h-title">{title}</span>
           {count !== undefined && <span className="text-[11px] text-mute">{count}</span>}
         </button>

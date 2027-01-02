@@ -1,7 +1,7 @@
 // RenderService: bundles a project's Remotion sources with the app's shared runtime (PREFLIGHT R4) and
 // renders shots (stills + mp4). Bundles are cached by a hash of the project's motion sources.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { createRequire } from 'node:module';
 import { DIRS } from '@aiclip/core';
@@ -70,30 +70,80 @@ export function browserExecutable(): string | undefined {
 }
 
 const inflight = new Map<string, Promise<string>>();
+/** Remotion's bundler chdir()s the whole process while it works (and not back when it throws): one bundle at a time */
+let bundleChain: Promise<unknown> = Promise.resolve();
 
-export async function bundleProject(projectRoot: string, onProgress?: (p: number) => void): Promise<string> {
+/** folder imports the bundler resolves by directory lookup, made explicit (older projects have them) */
+function explicitImports(root: string) {
+  const f = join(root, 'src', 'ShotComposition.tsx');
+  if (!existsSync(f)) return;
+  const src = readFileSync(f, 'utf8');
+  const next = src.replace(/from '\.\/shots'/g, "from './shots/index'").replace(/from '\.\/effects'/g, "from './effects/index'");
+  if (next !== src) writeFileSync(f, next);
+}
+
+async function runBundle(projectRoot: string, out: string, caching: boolean, onProgress?: (p: number) => void): Promise<string> {
+  const { bundle } = (await import('@remotion/bundler')) as typeof import('@remotion/bundler');
+  const modules = runtimeModules();
+  const root = motionRoot(projectRoot);
+  const errors: string[] = [];
+  const cwd = process.cwd();
+  try {
+    return await bundle({
+      entryPoint: join(root, 'src', 'index.ts'),
+      rootDir: root,
+      outDir: out,
+      onProgress: (x: number) => onProgress?.(x / 100),
+      enableCaching: caching,
+      webpackOverride: (config) => ({
+        ...config,
+        resolve: { ...config.resolve, modules: [...modules, 'node_modules'] },
+        resolveLoader: { ...(config.resolveLoader ?? {}), modules: [...modules, 'node_modules'] },
+        plugins: [
+          ...(config.plugins ?? []),
+          {
+            // the bundler reports only the first message; keep which file failed
+            apply(compiler: { hooks: { done: { tap: (n: string, f: (stats: { compilation: { errors: { message: string; module?: { resource?: string }; moduleIdentifier?: string }[] } }) => void) => void } } }) {
+              compiler.hooks.done.tap('aiclip-errors', (stats) => {
+                for (const e of stats.compilation.errors.slice(0, 5)) errors.push(`${e.module?.resource ?? e.moduleIdentifier ?? '?'}: ${String(e.message).split('\n')[0]}`);
+              });
+            },
+          },
+        ],
+      }),
+    });
+  } catch (e) {
+    const msg = (e as Error).message;
+    throw new Error(errors.length ? `${msg.split('\n')[0]}（出错的文件：${errors.map((x) => relative(projectRoot, x.split(': ')[0]) + ': ' + x.split(': ').slice(1).join(': ')).join('；')}）` : msg);
+  } finally {
+    if (process.cwd() !== cwd) process.chdir(cwd);
+  }
+}
+
+export async function bundleProject(projectRoot: string, onProgress?: (p: number) => void, log?: (m: string) => void): Promise<string> {
+  explicitImports(motionRoot(projectRoot));
   const hash = sourceHash(projectRoot);
   const out = join(projectRoot, DIRS.state, 'cache', 'bundles', hash);
   if (existsSync(join(out, 'index.html'))) return out;
   const key = out;
   if (!inflight.has(key)) {
-    const p = (async () => {
-      const { bundle } = (await import('@remotion/bundler')) as typeof import('@remotion/bundler');
+    const run = async () => {
+      if (existsSync(join(out, 'index.html'))) return out;
       mkdirSync(dirname(out), { recursive: true });
-      const modules = runtimeModules();
-      return bundle({
-        entryPoint: join(motionRoot(projectRoot), 'src', 'index.ts'),
-        outDir: out,
-        onProgress: (x: number) => onProgress?.(x / 100),
-        enableCaching: true,
-        webpackOverride: (config) => ({
-          ...config,
-          resolve: { ...config.resolve, modules: [...modules, 'node_modules'] },
-          resolveLoader: { ...(config.resolveLoader ?? {}), modules: [...modules, 'node_modules'] },
-        }),
-      });
-    })().finally(() => inflight.delete(key));
-    inflight.set(key, p);
+      try {
+        return await runBundle(projectRoot, out, true, onProgress);
+      } catch (e) {
+        // a half-written bundle or a bad webpack cache: start clean once, without the cache
+        log?.(`打包动效工程失败，清掉缓存重试一次：${(e as Error).message.slice(0, 400)}`);
+        rmSync(out, { recursive: true, force: true });
+        rmSync(join(motionRoot(projectRoot), 'node_modules', '.cache'), { recursive: true, force: true });
+        return await runBundle(projectRoot, out, false, onProgress);
+      }
+    };
+    const queued = bundleChain.then(run, run);
+    bundleChain = queued.catch(() => undefined);
+    const done = queued.finally(() => inflight.delete(key));
+    inflight.set(key, done);
   }
   return inflight.get(key)!;
 }
@@ -111,17 +161,42 @@ export interface RenderShotInput {
   concurrency?: number;
   onProgress?: (p: number) => void;
   signal?: AbortSignal;
+  /** one headless browser shared by every shot of a job (opening one costs seconds per shot) */
+  browser?: SharedBrowser;
+}
+
+type Headless = import('@remotion/renderer').HeadlessBrowser;
+
+/** A headless browser opened on first use and shared by the shots of one job; close() when the job ends. */
+export class SharedBrowser {
+  private p: Promise<Headless> | null = null;
+  get(): Promise<Headless> {
+    if (!this.p) {
+      this.p = (async () => {
+        const { openBrowser } = (await import('@remotion/renderer')) as typeof import('@remotion/renderer');
+        return openBrowser('chrome', { browserExecutable: browserExecutable() ?? null, logLevel: 'error' });
+      })();
+      this.p.catch(() => (this.p = null));
+    }
+    return this.p;
+  }
+  async close() {
+    const p = this.p;
+    this.p = null;
+    if (p) await p.then((b) => b.close({ silent: true })).catch(() => undefined);
+  }
 }
 
 export async function renderShot(i: RenderShotInput): Promise<void> {
   const { selectComposition, renderMedia, renderStill, makeCancelSignal } = (await import('@remotion/renderer')) as typeof import('@remotion/renderer');
   const browser = browserExecutable();
-  const composition = await selectComposition({ serveUrl: i.serveUrl, id: 'Shot', inputProps: i.props, browserExecutable: browser, logLevel: 'error' });
+  const puppeteerInstance = i.browser ? await i.browser.get() : undefined;
+  const composition = await selectComposition({ serveUrl: i.serveUrl, id: 'Shot', inputProps: i.props, browserExecutable: browser, logLevel: 'error', puppeteerInstance });
   const cancel = makeCancelSignal();
   i.signal?.addEventListener('abort', () => cancel.cancel());
   for (const s of i.stills ?? []) {
     mkdirSync(dirname(s.out), { recursive: true });
-    await renderStill({ composition, serveUrl: i.serveUrl, output: s.out, frame: Math.min(composition.durationInFrames - 1, Math.max(0, s.frame)), inputProps: i.props, imageFormat: i.stillFormat ?? 'jpeg', ...(i.stillFormat === 'png' ? {} : { jpegQuality: 85 }), scale: i.scale ?? 1, browserExecutable: browser, logLevel: 'error' });
+    await renderStill({ composition, serveUrl: i.serveUrl, output: s.out, frame: Math.min(composition.durationInFrames - 1, Math.max(0, s.frame)), inputProps: i.props, imageFormat: i.stillFormat ?? 'jpeg', ...(i.stillFormat === 'png' ? {} : { jpegQuality: 85 }), scale: i.scale ?? 1, browserExecutable: browser, logLevel: 'error', puppeteerInstance });
   }
   if (i.outMp4) {
     mkdirSync(dirname(i.outMp4), { recursive: true });
@@ -139,11 +214,33 @@ export async function renderShot(i: RenderShotInput): Promise<void> {
       pixelFormat: 'yuv420p',
       concurrency: i.concurrency ?? 2,
       browserExecutable: browser,
+      puppeteerInstance,
       cancelSignal: cancel.cancelSignal,
       onProgress: ({ progress }) => i.onProgress?.(progress),
       logLevel: 'error',
     });
   }
 }
+
+/** run `fn` over the items, at most `n` at a time, in order of start; the first error stops new starts and is thrown */
+export async function pool<T>(items: T[], n: number, fn: (item: T, index: number) => Promise<void>): Promise<void> {
+  let next = 0;
+  let failed: unknown = null;
+  const worker = async () => {
+    while (failed === null && next < items.length) {
+      const k = next++;
+      try {
+        await fn(items[k], k);
+      } catch (e) {
+        if (failed === null) failed = e;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(n, items.length)) }, worker));
+  if (failed !== null) throw failed;
+}
+
+/** how many shots render at once: a quarter of the cores, 2–4 (each Remotion render already uses 2 tabs) */
+export const shotParallelism = () => Math.max(2, Math.min(4, Math.floor((require('node:os') as typeof import('node:os')).cpus().length / 4)));
 
 export const fileSize = (p: string) => (existsSync(p) ? statSync(p).size : 0);

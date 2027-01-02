@@ -13,6 +13,7 @@ const settings = await api('GET', '/api/settings');
 if (settings.settings.ai.providers.some((p: any) => p.kind !== 'mock')) throw new Error('acceptance must run on mock providers only');
 const { ffmpegPath } = await import('../../apps/server/src/bin');
 const { AUTO_BROLL_LOW_NOTE, isAutoBroll } = await import('../../packages/core/src/timeline-edit');
+const mediaMod = await import('../../apps/server/src/media');
 try {
   const script = '大家好，今天聊聊配音剪辑。\n先去海边看日落，海浪很安静。\n晚上回到城市，看看街道夜景。\n最后打开电脑，看一张界面截图。\n谢谢大家，我们下期见！';
   const created = await api('POST', '/api/projects', { title: `验收-配画面-${Date.now()}`, aspect: '16:9', script });
@@ -130,7 +131,10 @@ try {
   const low = auto.filter((s: any) => s.notes === AUTO_BROLL_LOW_NOTE);
   check('sentences nothing fits are flagged 待人工补 (low confidence), the rest are not', low.length >= 1 && low.length < auto.length && /待人工补/.test(m1.message), `${low.length}/${auto.length} · ${m1.message}`);
   check('every auto shot says why and how sure', auto.every((s: any) => /把握 \d+%/.test(s.intentNote)));
-  check('analysis is stamped with the frame-by-frame detail level', (await api('GET', `/api/projects/${id}`)).assets.filter((a: any) => a.analysis).every((a: any) => a.analysis.detail === 2));
+  const analysed3 = (await api('GET', `/api/projects/${id}`)).assets.filter((a: any) => a.analysis);
+  check('analysis v3: shot-by-shot detail level, picture changes detected locally', analysed3.every((a: any) => a.analysis.detail === 3 && Array.isArray(a.analysis.cuts)));
+  const mLogs = services.queue.logs(jobs().find((j) => j.type === 'broll_match')!.id).map((l) => l.text).join(' ');
+  check('picture needs and semantic search say they are skipped on mock providers', /语义候选跳过/.test(mLogs), mLogs.slice(0, 120));
 
   // re-run replaces the earlier auto B-roll instead of stacking it
   await waitJob((await api('POST', `/api/projects/${id}/broll/match`, { mode: 'auto' })).job);
@@ -145,7 +149,7 @@ try {
   const pv = await waitJob((await api('POST', `/api/projects/${id}/previews`, {})).job);
   const pvFile = join(root, pv.artifacts.find((a: string) => a.endsWith('.mp4')));
   check('review cut length = timeline', Math.abs(ffprobeDuration(pvFile) - D / 30) < 0.25, `${ffprobeDuration(pvFile).toFixed(2)} s`);
-  const { detectBlack } = await import('../../apps/server/src/media');
+  const { detectBlack } = mediaMod;
   const black = await detectBlack(pvFile, 0.3);
   check('review cut has no black stretch (voice-over covered by footage)', black.length === 0, JSON.stringify(black));
 
@@ -208,6 +212,38 @@ try {
     check('multi-select move on V1: two clips moved to the end, order kept', order.slice(-2).join() === ids.join(), order.join(' '));
     await api('POST', `/api/projects/${id}/timeline/undo`);
   } else check('multi-select move on V1 (needs ≥3 clips)', true, `only ${a1.length} clip(s), covered by unit tests`);
+
+  // --- compound clip: two pieces cut together fill one gap; a real render of the new template
+  sp = await api('GET', `/api/projects/${id}/timeline/state`);
+  const gap = sp.shotPlan.shots.find((s: any) => s.notes === AUTO_BROLL_LOW_NOTE) ?? sp.shotPlan.shots.find((s: any) => s.endFrame - s.startFrame >= 45);
+  const glen = gap.endFrame - gap.startFrame;
+  const half = Math.round(glen / 2) / 30;
+  const exBefore = (await api('GET', `/api/projects/${id}`)).project.brollPrefs.examples.length;
+  sp = await api('POST', `/api/projects/${id}/timeline/edit`, {
+    op: { op: 'placeMedia', assetId: beach.id, startFrame: gap.startFrame, endFrame: gap.endFrame, effectId: 'broll-compound', params: { pieces: [{ media: beach.id, in: 0.5, out: 0.5 + half }, { media: street.id, in: 1, out: 1 + (glen / 30 - half) }], fit: 'cover', move: 'none' }, note: '手动复合片段' },
+  });
+  const comp = sp.shotPlan.shots.find((s: any) => s.startFrame === gap.startFrame);
+  check('compound clip fills the gap: one shot, two pieces, gap length kept', comp?.effectId === 'broll-compound' && comp.params.pieces.length === 2 && comp.endFrame - comp.startFrame === glen && sp.history.undo >= 1);
+  const pj = (await api('GET', `/api/projects/${id}`)).project;
+  check('…the pieces are remembered as hand-picked examples (taste to learn from)', pj.brollPrefs.examples.length === exBefore + 2 && pj.brollPrefs.examples.some((e: any) => e.assetId === street.id), `${pj.brollPrefs.examples.length} examples`);
+  const prog3 = await api('GET', `/api/projects/${id}/program`);
+  const cp = prog3.shots.find((s: any) => s.props.effectId === 'broll-compound');
+  check('program monitor gets the compound with both pieces resolved to URLs', cp && cp.props.params.pieces.every((x: any) => typeof x.media === 'object' && x.media.src.includes('/files/')));
+  const pv2 = await waitJob((await api('POST', `/api/projects/${id}/previews`, {})).job);
+  const pv2File = join(root, pv2.artifacts.find((a: string) => a.endsWith('.mp4')));
+  const black2 = await detectBlack(pv2File, 0.3);
+  const pvLogs = services.queue.logs(pv2.id).map((l) => l.text).join(' ');
+  check('plain footage shots render straight through FFmpeg (no browser), the count is logged', /个纯素材镜头直接用 FFmpeg 剪/.test(pvLogs) && /rendered \(ffmpeg\)/.test(pvLogs), pvLogs.match(/渲染 \d+ 个镜头用了[^，]*/)?.[0]);
+  check('review cut renders the compound clip, full length, no black', Math.abs(ffprobeDuration(pv2File) - sp.timeline.durationFrames / 30) < 0.25 && black2.length === 0, `${ffprobeDuration(pv2File).toFixed(2)} s ${JSON.stringify(black2)}`);
+
+  // --- copy / paste picture shots at the playhead
+  const src = sp.shotPlan.shots.find((s: any) => s.effectId === 'broll-compound');
+  const item = { offset: 0, length: 20, visualType: src.visualType, layout: src.layout, effectId: src.effectId, params: src.params, assetIds: src.assetIds, intentNote: src.intentNote };
+  sp = await api('POST', `/api/projects/${id}/timeline/edit`, { op: { op: 'shotPaste', frame: 0, items: [item] } });
+  const pasted = sp.shotPlan.shots.find((s: any) => s.startFrame === 0);
+  check('paste: the copied compound lands at the playhead with its pieces', pasted?.effectId === 'broll-compound' && pasted.endFrame === 20 && pasted.params.pieces.length === 2 && pasted.notes === '粘贴的画面');
+  await api('POST', `/api/projects/${id}/timeline/undo`);
+
   check('raw material untouched', existsSync(join(root, voice.path)) && existsSync(join(root, beach.path)));
 } finally {
   await close();

@@ -1,9 +1,33 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Segment } from '@aiclip/core';
-import { emptyUsage, type AiResult, type JsonRequest, type LlmProvider, type SttProvider, type SttRequest, type TtsProvider, type TtsRequest } from './types';
+import { emptyUsage, type AiResult, type EmbedProvider, type JsonRequest, type LlmProvider, type SttProvider, type SttRequest, type TtsProvider, type TtsRequest } from './types';
 
 const MOCK_SOURCE = (model: string) => ({ provider: 'mock', model, mock: true });
+
+/**
+ * Mock embeddings: a hashed bag of CJK character pairs and latin words (dimension 256, unit length).
+ * Only word overlap, no meaning — labelled mock; callers may skip it.
+ */
+export class MockEmbed implements EmbedProvider {
+  readonly id = 'mock';
+  readonly mock = true;
+  readonly model = 'hash-bigram-256';
+  async embed(texts: string[]): Promise<AiResult<{ vectors: number[][] }>> {
+    const vectors = texts.map((t) => {
+      const v = new Array<number>(256).fill(0);
+      const keys = [...(t.match(/[\u3400-\u9fff]+/g) ?? []).flatMap((r) => Array.from({ length: Math.max(0, r.length - 1) }, (_, i) => r.slice(i, i + 2))), ...(t.toLowerCase().match(/[a-z0-9]{2,}/g) ?? [])];
+      for (const k of keys) {
+        let h = 2166136261;
+        for (let i = 0; i < k.length; i++) h = Math.imul(h ^ k.charCodeAt(i), 16777619);
+        v[(h >>> 0) % 256] += 1;
+      }
+      const n = Math.hypot(...v) || 1;
+      return v.map((x) => x / n);
+    });
+    return { data: { vectors }, usage: { ...emptyUsage(), calls: 1 }, source: MOCK_SOURCE(this.model) };
+  }
+}
 
 /**
  * Mock LLM/VLM: runs the task's own deterministic fallback (rules/heuristics).

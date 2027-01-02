@@ -14,7 +14,7 @@ const sent = (texts: string[]) => texts.map((text, i) => ({ segmentId: `seg${i}`
 
 describe('effect manifests', () => {
   it('every template validates, has labels and its defaults pass its own schema', () => {
-    expect(effects.length).toBe(16);
+    expect(effects.length).toBe(17);
     for (const e of effects) {
       for (const [k, p] of Object.entries(e.paramsSchema)) expect(p.label, `${e.id}.${k}`).toBeTruthy();
       expect(paramsZod(e).safeParse({}).success, e.id).toBe(true);

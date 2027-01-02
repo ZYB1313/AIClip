@@ -236,6 +236,20 @@ export async function detectBlack(file: string, minSec = 0.3): Promise<{ start: 
   return [...r.stderr.matchAll(/black_start:([\d.]+) black_end:([\d.]+)/g)].map((m) => ({ start: +m[1], end: +m[2] }));
 }
 
+/**
+ * Picture changes (seconds): FFmpeg scene score on a small, 6 fps copy of the stream — runs locally, no model.
+ * Cuts closer than `minGap` to the previous one are dropped (flashes, fast pans).
+ */
+export async function detectCuts(file: string, threshold = 0.32, minGap = 0.8): Promise<number[]> {
+  const r = await run(ffmpegPath(), ['-hide_banner', '-nostdin', '-i', file, '-an', '-sn', '-vf', `fps=6,scale=240:-2,select='gt(scene,${threshold})',showinfo`, '-f', 'null', '-']);
+  const out: number[] = [];
+  for (const m of r.stderr.matchAll(/pts_time:([\d.]+)/g)) {
+    const t = Math.round(+m[1] * 100) / 100;
+    if (!out.length || t - out[out.length - 1] >= minGap) out.push(t);
+  }
+  return out;
+}
+
 /** Ranges (seconds) where the picture does not change. */
 export async function detectFreeze(file: string, minSec = 1.5): Promise<{ start: number; end: number }[]> {
   const r = await run(ffmpegPath(), ['-hide_banner', '-nostdin', '-i', file, '-an', '-vf', `freezedetect=n=-55dB:d=${minSec}`, '-f', 'null', '-']);

@@ -1,8 +1,8 @@
 import { AbsoluteFill, interpolate, random, useCurrentFrame } from 'remotion';
 import { Background, type Bg } from './components/Background';
 import { ease, sampleKeyframes, type EaseName, type Keyframe } from './components/tokens';
-import { effects } from './effects';
-import { customShots } from './shots';
+import { effects } from './effects/index';
+import { customShots } from './shots/index';
 
 export type TransitionType = 'cut' | 'dissolve' | 'slide-left' | 'slide-right' | 'slide-up' | 'wipe' | 'iris' | 'whip' | 'zoom-punch' | 'flash' | 'blur' | 'glitch' | 'shake' | 'match-cut' | 'whip-pan';
 export interface Transition {

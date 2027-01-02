@@ -3,6 +3,8 @@ import { formatTimecode, needsHand, type Asset, type AudioPlan, type Caption, ty
 import { fileUrl } from '../../api';
 import { zh } from '../../i18n/zh';
 import { Waveform } from '../Waveform';
+import { Icon } from '../Icon';
+import { useClipboard } from './clipboard';
 
 const t = zh.post;
 
@@ -57,9 +59,12 @@ export function TimelineEditor(props: {
   onTogglePlay: () => void;
   sel: Sel;
   onSelect: (s: Sel) => void;
-  onOp: (op: TimelineOp) => Promise<void>;
+  onOp: (op: TimelineOp) => Promise<unknown>;
   onUndo: () => void;
   onRedo: () => void;
+  /** open the compound clip editor on these V2 shots */
+  onCompound?: (shotIds: string[]) => void;
+  onNotify?: (m: string) => void;
   busy?: boolean;
 }) {
   const { st, frame, sel, onSelect, onOp, projectId, assets } = props;
@@ -257,6 +262,10 @@ export function TimelineEditor(props: {
         const track = s?.track ?? 'v2';
         const ids = orderOf(track);
         if (ids.length) onSelect({ track, id: ids[0], ids });
+      } else if ((e.ctrlKey || e.metaKey) && k === 'c') {
+        if (s?.track === 'v2') (e.preventDefault(), copyShots());
+      } else if ((e.ctrlKey || e.metaKey) && k === 'v') {
+        if (useClipboard.getState().shots?.length) (e.preventDefault(), pasteShots());
       } else if ((e.ctrlKey || e.metaKey) && k === 'k') {
         e.preventDefault();
         splitAtPlayhead();
@@ -284,6 +293,25 @@ export function TimelineEditor(props: {
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   });
+
+  // ---- copy / paste of picture shots (V2): pasted at the playhead, spacing kept
+  const clipShots = useClipboard((c) => c.shots);
+  const copyShots = () => {
+    const s = selRef.current;
+    if (s?.track !== 'v2') return;
+    const list = shots.filter((x) => selIds(s).includes(x.id) && !isSpeaker(x) && !x.customComponent);
+    if (!list.length) return;
+    const first = list[0].startFrame;
+    useClipboard.getState().setShots(
+      list.map((x) => ({ offset: x.startFrame - first, length: x.endFrame - x.startFrame, visualType: x.visualType, layout: x.layout, effectId: x.effectId, params: x.params, assetIds: x.assetIds, intentNote: x.intentNote, transitionIn: x.transitionIn, transitionOut: x.transitionOut })),
+    );
+    props.onNotify?.(t.copied(list.length));
+  };
+  const pasteShots = () => {
+    const items = useClipboard.getState().shots;
+    if (!items?.length || frame >= D) return;
+    void onOp({ op: 'shotPaste', frame, items }).then(() => props.onNotify?.(t.pasted));
+  };
 
   const splitAtPlayhead = () => {
     const s = selRef.current;
@@ -370,7 +398,7 @@ export function TimelineEditor(props: {
       <div className="flex items-center gap-1.5 px-2 h-9 border-b border-line text-[11px] shrink-0">
         {(['select', 'razor'] as const).map((k) => (
           <button key={k} className={`btn btn-sm ${tool === k ? 'border-accent text-ink' : ''}`} onClick={() => setTool(k)} title={t.tools[k]}>
-            {k === 'select' ? '↖' : '✂'} {t.tools[k]}
+            <Icon name={k} /> {t.tools[k]}
           </button>
         ))}
         <span className="w-px h-5 bg-line mx-1" />
@@ -380,13 +408,24 @@ export function TimelineEditor(props: {
         <button className="btn btn-sm" disabled={!sel || props.busy} onClick={() => sel && void deleteSel(sel)}>
           {t.del}
         </button>
+        <button className="btn btn-sm" disabled={sel?.track !== 'v2' || props.busy} onClick={copyShots} title={`${t.copy}（Ctrl+C，V2 画面）`}>
+          <Icon name="copy" />
+        </button>
+        <button className="btn btn-sm" disabled={!clipShots?.length || props.busy} onClick={pasteShots} title={`${t.paste}到播放头（Ctrl+V）`}>
+          <Icon name="paste" />
+        </button>
+        {props.onCompound && (
+          <button className="btn btn-sm" disabled={sel?.track !== 'v2' || props.busy} onClick={() => sel && props.onCompound!(selIds(sel))} title={t.openCompoundHint}>
+            <Icon name="compound" /> {t.openCompound}
+          </button>
+        )}
         {selIds(sel).length > 1 && <span className="chip text-accent">{t.selected(selIds(sel).length)}</span>}
         {v2Moving && <span className="chip text-ok">{v2Moving.target ? t.swapHint : t.moveHint(`${v2Moving.d >= 0 ? '+' : ''}${(v2Moving.d / fps).toFixed(2)}s`)}</span>}
         <button className="btn btn-sm" disabled={!st.history.undo || props.busy} onClick={props.onUndo} title={t.undo}>
-          ↶ {st.history.undo || ''}
+          <Icon name="undo" /> {st.history.undo || ''}
         </button>
         <button className="btn btn-sm" disabled={!st.history.redo || props.busy} onClick={props.onRedo} title={t.redo}>
-          ↷ {st.history.redo || ''}
+          <Icon name="redo" /> {st.history.redo || ''}
         </button>
         <span className="w-px h-5 bg-line mx-1" />
         <label className="flex items-center gap-1 text-mute">
@@ -394,10 +433,10 @@ export function TimelineEditor(props: {
           {t.snap}
         </label>
         <span className="text-mute ml-2">{t.zoom}</span>
-        <input type="range" min={0} max={Math.log(80)} step={0.01} value={Math.log(zoom)} onChange={(e) => setZoom(Math.exp(Number(e.target.value)))} className="w-28 accent-[var(--color-accent)]" />
+        <input type="range" min={0} max={Math.log(80)} step={0.01} value={Math.log(zoom)} onChange={(e) => setZoom(Math.exp(Number(e.target.value)))} className="w-20 accent-[var(--color-accent)]" />
         <span className="flex-1" />
         <span className="text-faint truncate hidden xl:inline">{t.shortcuts}</span>
-        <span className="tc text-ink ml-2">
+        <span className="tc text-ink ml-2 whitespace-nowrap">
           {formatTimecode(frame / fps, 2)} <span className="text-faint">/ {formatTimecode(D / fps, 2)}</span>
         </span>
         <span className="tc text-faint">{tl.version}</span>
@@ -481,6 +520,7 @@ export function TimelineEditor(props: {
                       if (razorOr(e, (f) => void onOp({ op: 'shotSplit', frame: f }))) return;
                       pick('v2', s.id, e);
                     }}
+                    onDoubleClick={() => !s.locked && !s.customComponent && props.onCompound?.([s.id])}
                     title={`${s.id} · ${s.text}${s.intentNote ? `\n${s.intentNote}` : ''}`}
                   >
                     {i > 0 && edgeHandle((e) => setDrag({ kind: 'shot-edge', id: s.id, edge: 'start', orig: s.startFrame, f: s.startFrame, x0: e.clientX }), 'l')}
@@ -489,16 +529,16 @@ export function TimelineEditor(props: {
                       <img src={fileUrl(projectId, assetOf(s.params.media as string)!.posterPath!)} className="absolute inset-0 w-full h-full object-cover opacity-35 pointer-events-none" />
                     ) : null}
                     <div className="relative truncate">
-                      {s.locked ? '🔒 ' : ''}
-                      {hand ? <span className="text-warn">⚠ {t.needsHand} · </span> : null}
-                      {speaker ? (voiceOnly ? `⚠ ${t.gap}` : t.speaker) : s.customComponent ? '自定义组件' : typeof s.params.media === 'string' ? (assetOf(s.params.media)?.originalName ?? effectName(s.effectId)) : effectName(s.effectId)}
+                      {s.locked ? <Icon name="lock" size={10} className="mr-0.5" /> : null}
+                      {hand ? <span className="text-warn"><Icon name="warn" size={10} /> {t.needsHand} · </span> : null}
+                      {speaker ? (voiceOnly ? <span><Icon name="warn" size={10} /> {t.gap}</span> : t.speaker) : s.customComponent ? '自定义组件' : s.effectId === 'broll-compound' && Array.isArray(s.params.pieces) ? <span><Icon name="compound" size={10} /> {t.compoundLabel(s.params.pieces.length)}</span> : typeof s.params.media === 'string' ? (assetOf(s.params.media)?.originalName ?? effectName(s.effectId)) : effectName(s.effectId)}
                     </div>
                     <div className="relative truncate text-mute">
                       {s.id}
                       {!speaker && s.status === 'planned' ? ' · 待生成' : ''}
                     </div>
-                    {s.transitionIn.type !== 'cut' && <span className="absolute left-0.5 bottom-0.5 text-[9px] text-warn">◆</span>}
-                    {s.transitionOut.type !== 'cut' && <span className="absolute right-1.5 bottom-0.5 text-[9px] text-warn">◆</span>}
+                    {s.transitionIn.type !== 'cut' && <span className="absolute left-0.5 bottom-0.5 text-warn"><Icon name="diamond" size={9} /></span>}
+                    {s.transitionOut.type !== 'cut' && <span className="absolute right-1.5 bottom-0.5 text-warn"><Icon name="diamond" size={9} /></span>}
                   </div>
                 );
               })}
