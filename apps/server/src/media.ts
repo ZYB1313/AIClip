@@ -1,7 +1,7 @@
 // MediaService: every FFmpeg/ffprobe operation the workflows use.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import type { Probe } from '@aiclip/core';
+import { SubtitleStyleSchema, type Probe, type SubtitleStyle } from '@aiclip/core';
 import { ffmpeg, ffmpegPath, ffprobeJson, run } from './bin';
 import { fontsDir } from './env';
 
@@ -116,6 +116,7 @@ export interface ExportOptions {
   /** burn subtitles from this SRT (file name relative to the output folder) */
   burnSrt?: string;
   fontName?: string;
+  subtitleStyle?: Partial<SubtitleStyle>;
   crf?: number;
   preset?: string;
   onProgress?: (p: number) => void;
@@ -151,7 +152,7 @@ export async function exportClips(clips: ExportClip[], out: string, o: ExportOpt
   }
   const list = join(o.tempDir, 'parts.txt');
   writeFileSync(list, parts.map((p) => `file '${basename(p)}'`).join('\n'));
-  const vf = o.burnSrt ? ['-vf', subtitlesFilter(o.burnSrt, o.fontName)] : [];
+  const vf = o.burnSrt ? ['-vf', subtitlesFilter(o.burnSrt, o.subtitleStyle, o.fontName)] : [];
   await ffmpeg(['-f', 'concat', '-safe', '0', '-i', list, ...vf, '-c:v', 'libx264', '-preset', o.preset ?? 'medium', '-crf', String(o.crf ?? 20), '-pix_fmt', 'yuv420p', '-c:a', 'copy', '-movflags', '+faststart', out], {
     cwd: o.burnSrt ? dirname(out) : o.tempDir,
     durationSec: total,
@@ -163,9 +164,29 @@ function escapeFilterValue(v: string): string {
   return v.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
 }
 
-export function subtitlesFilter(srtName: string, fontName = 'Microsoft YaHei'): string {
-  const style = `FontName=${fontName},FontSize=16,PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,BorderStyle=1,Outline=1.2,Shadow=0,MarginV=22`;
-  return `subtitles=filename='${escapeFilterValue(srtName)}':fontsdir='${escapeFilterValue(fontsDir())}':force_style='${style}'`;
+/** "#RRGGBB" + opacity → ASS "&HAABBGGRR" (AA: 00 opaque … FF transparent) */
+const assColor = (hex: string, opacity = 1) => {
+  const h = hex.replace('#', '');
+  const a = Math.round((1 - Math.max(0, Math.min(1, opacity))) * 255);
+  const p = (n: number) => n.toString(16).toUpperCase().padStart(2, '0');
+  return `&H${p(a)}${h.slice(4, 6)}${h.slice(2, 4)}${h.slice(0, 2)}`.toUpperCase();
+};
+
+/** ASS force_style for a project's subtitle look (sizes in the 288-line script space libass uses for SRT). */
+export function subtitleForceStyle(style: Partial<SubtitleStyle> | string | undefined, defaultFont = 'Microsoft YaHei'): string {
+  const st = SubtitleStyleSchema.parse(typeof style === 'string' ? { fontName: style } : (style ?? {}));
+  const font = (st.fontName || defaultFont).replace(/[,']/g, ' ');
+  // libass reads force_style Alignment for SRT with the legacy SSA numbering: 2 bottom, 6 top, 10 middle (centred)
+  const align = st.position === 'top' ? 6 : st.position === 'middle' ? 10 : 2;
+  const parts = [`FontName=${font}`, `FontSize=${st.fontSize}`, `Bold=${st.bold ? -1 : 0}`, `PrimaryColour=${assColor(st.color)}`, `Alignment=${align}`, `MarginV=${st.marginV}`, 'Shadow=0'];
+  if (st.box) parts.push('BorderStyle=3', `OutlineColour=${assColor(st.boxColor, st.boxOpacity)}`, `BackColour=${assColor(st.boxColor, st.boxOpacity)}`, 'Outline=1');
+  else parts.push('BorderStyle=1', `OutlineColour=${assColor(st.outlineColor, 0.9)}`, `Outline=${st.outline}`);
+  return parts.join(',');
+}
+
+export function subtitlesFilter(srtName: string, style?: Partial<SubtitleStyle> | string, defaultFont?: string): string {
+  const forced = subtitleForceStyle(style, defaultFont);
+  return `subtitles=filename='${escapeFilterValue(srtName)}':fontsdir='${escapeFilterValue(fontsDir())}':force_style='${forced}'`;
 }
 
 async function renderBatch(clips: ExportClip[], out: string, o: ExportOptions, progressTotal: number, progressBase: number, _len: number, burnSrt?: string) {
@@ -185,7 +206,7 @@ async function renderBatch(clips: ExportClip[], out: string, o: ExportOptions, p
   filters.push(`${ins}concat=n=${clips.length}:v=1:a=1[vc][ac]`);
   let vOut = '[vc]';
   if (burnSrt) {
-    filters.push(`[vc]${subtitlesFilter(burnSrt, o.fontName)}[vs]`);
+    filters.push(`[vc]${subtitlesFilter(burnSrt, o.subtitleStyle, o.fontName)}[vs]`);
     vOut = '[vs]';
   }
   const script = join(o.tempDir, `filter_${basename(out)}.txt`);

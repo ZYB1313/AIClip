@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { existsSync, mkdirSync } from 'node:fs';
 import { z } from 'zod';
-import { AssetKindSchema, FILES, STYLE_PRESETS } from '@aiclip/core';
+import { AssetKindSchema, FILES, STYLE_PRESETS, SubtitleStyleSchema } from '@aiclip/core';
 import { ProjectService } from '../projects';
 import { jobProject, type Services } from '../workflows/services';
 
@@ -23,6 +23,7 @@ const PatchSchema = z.object({
   platform: z.string().optional(),
   directorNote: z.string().optional(),
   budgetLimit: z.number().nonnegative().optional(),
+  subtitleStyle: SubtitleStyleSchema.optional(),
 });
 
 const TEXT_FILES = new Set<string>([FILES.agents, FILES.script, FILES.refsMd]);

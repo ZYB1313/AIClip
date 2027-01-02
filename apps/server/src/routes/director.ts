@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { AudioPlanSchema, CaptionsFileSchema, FILES, INTENTS, ShotSchema, type Shot } from '@aiclip/core';
 import { readJsonIf, writeJsonVersioned } from '../fsutil';
+import { ensureBuiltinEffects } from '../workflows/library';
 import { loadMusic } from '../workflows/music';
 import { paramsZod, savePlan, shotProps } from '../workflows/motion';
 import { readTimeline } from '../workflows/roughcut';
@@ -31,6 +32,7 @@ const ShotPatch = z.object({
 export async function directorRoutes(app: FastifyInstance, s: Services) {
   app.get('/api/projects/:id/director', async (req) => {
     const h = s.projects.get((req.params as { id: string }).id);
+    ensureBuiltinEffects(h.root);
     const { beatmap, audioPlan } = loadMusic(h);
     return { beatmap, audioPlan, shotPlan: loadShotPlan(h), effects: loadEffects(h.root), timeline: readTimeline(h), captions: readJsonIf(join(h.root, FILES.captions), CaptionsFileSchema) };
   });

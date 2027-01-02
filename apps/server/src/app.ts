@@ -17,6 +17,7 @@ import { roughcutRoutes } from './routes/roughcut';
 import { settingsRoutes } from './routes/settings';
 import type { Services } from './workflows/services';
 import { extraRoutes } from './routes/extra';
+import { timelineRoutes } from './routes/timeline';
 
 export interface App {
   app: FastifyInstance;
@@ -97,6 +98,7 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<App> {
   await roughcutRoutes(app, services);
   await settingsRoutes(app, services);
   await extraRoutes(app, services);
+  await timelineRoutes(app, services);
 
   // --- SPA
   app.get('/*', async (req, reply) => {

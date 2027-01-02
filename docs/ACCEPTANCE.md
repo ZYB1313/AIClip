@@ -158,3 +158,21 @@ Unit tests: 25/25. They cover manifest validation, presets against their own sch
 - Installed fonts: 231 families listed with Chinese names (name-table reader), Microsoft YaHei present.
 
 Known issues: GLM-ASR returns no timestamps, so word timings inside a chunk are estimated from speech ranges (fine for rough-cut decisions and captions, not frame-exact). The mock TTS is a tone, not speech.
+
+## Post-production: import wizard, manual timeline, program monitor, subtitle style (`pnpm accept:post`, 2027-01-02)
+
+**24/24 checks passed** (168 s), plus `pnpm accept:slice1` 17/17 as a regression run and `pnpm test` 48/48 (13 new unit tests for the timeline ops).
+
+- Import: one request with a `kind` before each file (the wizard's format) keeps every file's role; voice recordings are transcribed automatically after ingest.
+- Timeline after the rough-cut lock: razor (one more clip, same length, v1 → v1.1), ripple delete (732 → 700 frames), ripple trim (−15 frames), clip reorder; captions stay inside the cut and in order; undo and redo.
+- Picture track without a storyboard: B-roll and a screenshot laid on V2 with the new 全屏画面 template; the track keeps tiling the cut; a shot edge dragged to 5.0 s.
+- Captions: text edit, new caption at the end. Subtitle style (yellow, box, top) burned in by FFmpeg and found in the top band of the frame.
+- Program monitor props: every shot, captions and style, same-origin URLs only.
+- Export length = edited timeline (22.83 s). The review cut renders the two hand-placed shots first, then lays them in (colour bars visible, mean saturation 210); raw footage untouched.
+
+Also checked by hand in the browser: drag-trim, razor and Delete on V1 with live monitor update, transition gallery (hover previews, applied dissolve shows as ◆ on V2), effect dictionary previews over the project's own footage, subtitle style panel, import wizard (role guesses: 背景音乐 / 口播视频 / B-roll / 截图 / 文案; manual role change; order kept; script saved).
+
+Known issues:
+- The first run found `Alignment=8` put "top" captions at the left: libass reads SRT force_style alignment in legacy SSA numbers. Fixed (2 bottom / 6 top / 10 middle).
+- Custom (AI-written) component shots are shown as the speaker picture in the browser monitor; the review cut and final render them.
+- Relocking the rough cut rebuilds the timeline from the transcript; manual timeline edits are replaced (old versions stay in `07-剪辑工程/versions`). The unlock button warns.

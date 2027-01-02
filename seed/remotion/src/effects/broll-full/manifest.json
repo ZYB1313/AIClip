@@ -1,0 +1,120 @@
+{
+  "id": "broll-full",
+  "name": "全屏画面",
+  "englishName": "Full-frame B-roll",
+  "category": "画面与素材",
+  "entry": "BrollFull.tsx",
+  "exportName": "BrollFull",
+  "layouts": [
+    "fullframe"
+  ],
+  "useCases": [
+    "配音/旁白配画面",
+    "空镜补充",
+    "录屏演示",
+    "图片缓推"
+  ],
+  "intents": [
+    "space",
+    "belief",
+    "atmosphere",
+    "continue"
+  ],
+  "defaultDurationSec": 4,
+  "paramsSchema": {
+    "media": {
+      "type": "asset",
+      "label": "画面素材（视频/图片/截图）",
+      "description": "",
+      "accept": [
+        "video",
+        "image"
+      ]
+    },
+    "move": {
+      "type": "enum",
+      "label": "运镜",
+      "description": "图片和视频都能用：缓推、缓拉、左右平移",
+      "options": [
+        {
+          "value": "none",
+          "label": "不动"
+        },
+        {
+          "value": "push-in",
+          "label": "缓推"
+        },
+        {
+          "value": "pull-out",
+          "label": "缓拉"
+        },
+        {
+          "value": "pan-left",
+          "label": "向左平移"
+        },
+        {
+          "value": "pan-right",
+          "label": "向右平移"
+        }
+      ],
+      "default": "push-in"
+    },
+    "fit": {
+      "type": "enum",
+      "label": "填充",
+      "description": "",
+      "options": [
+        {
+          "value": "cover",
+          "label": "铺满（裁边）"
+        },
+        {
+          "value": "contain",
+          "label": "完整显示（留黑边）"
+        }
+      ],
+      "default": "cover"
+    },
+    "mediaStart": {
+      "type": "number",
+      "label": "视频从第几秒开始",
+      "description": "",
+      "default": 0,
+      "min": 0,
+      "max": 3600,
+      "step": 0.1
+    },
+    "caption": {
+      "type": "string",
+      "label": "角标文字（可空）",
+      "description": "",
+      "default": ""
+    }
+  },
+  "prompt": "用 B-roll、录屏或图片铺满画面，盖住人物画面，口播声音继续；可以加缓推/平移让静态图也有运动感。",
+  "presets": [
+    {
+      "name": "图片缓推",
+      "params": {
+        "move": "push-in"
+      }
+    },
+    {
+      "name": "录屏完整显示",
+      "params": {
+        "move": "none",
+        "fit": "contain"
+      }
+    },
+    {
+      "name": "空镜平移",
+      "params": {
+        "move": "pan-left"
+      }
+    }
+  ],
+  "engine": "remotion",
+  "source": "internal",
+  "license": "internal",
+  "status": "library"
+}

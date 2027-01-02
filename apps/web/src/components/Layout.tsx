@@ -5,15 +5,17 @@ import { zh } from '../i18n/zh';
 import { useUi } from '../store';
 
 const NAV = [
-  { key: 'roughcut', no: '01', to: (id: string | null) => (id ? `/p/${id}/roughcut` : null) },
-  { key: 'director', no: '02', to: (id: string | null) => (id ? `/p/${id}/director` : null) },
-  { key: 'review', no: '03', to: (id: string | null) => (id ? `/p/${id}/review` : null) },
-  { key: 'assets', no: '04', to: (id: string | null) => (id ? `/p/${id}/assets` : '/assets') },
+  { key: 'media', no: '01', to: (id: string | null) => (id ? `/p/${id}/media` : null) },
+  { key: 'roughcut', no: '02', to: (id: string | null) => (id ? `/p/${id}/roughcut` : null) },
+  { key: 'motion', no: '03', to: (id: string | null) => (id ? `/p/${id}/edit/motion` : null) },
+  { key: 'fx', no: '04', to: (id: string | null) => (id ? `/p/${id}/edit/fx` : null) },
+  { key: 'subs', no: '05', to: (id: string | null) => (id ? `/p/${id}/edit/subs` : null) },
+  { key: 'review', no: '06', to: (id: string | null) => (id ? `/p/${id}/review` : null) },
 ] as const;
 
 /** the workflow as the header shows it: stage values → step index */
-const STEPS = ['转写', '粗剪', '音乐', '分镜', '动效', '审片', '成片'];
-const STEP_OF: Record<string, number> = { draft: -1, transcribing: 0, roughcut: 1, music: 2, storyboard: 3, generating: 4, reviewing: 5, finalizing: 6, done: 6 };
+const STEPS = ['素材', '粗剪', '动画', '特效', '字幕', '审片', '成片'];
+const STEP_OF: Record<string, number> = { draft: 0, transcribing: 1, roughcut: 1, music: 2, storyboard: 2, generating: 2, reviewing: 5, finalizing: 6, done: 6 };
 
 function Wordmark() {
   return (
@@ -37,7 +39,11 @@ export function Layout() {
   const navigate = useNavigate();
   const p = data?.project;
   const mockJobs = data?.jobs.some((j) => j.mock);
-  const step = p ? STEP_OF[p.stage] ?? -1 : -1;
+  // the step the user is looking at wins over the stage the project has reached
+  const path = m?.params['*'] ?? '';
+  const ROUTE_STEP: [RegExp, number][] = [[/^media/, 0], [/^roughcut/, 1], [/^(edit\/motion|edit$|director)/, 2], [/^edit\/fx/, 3], [/^edit\/(subs|bin)/, 4], [/^review/, 5]];
+  const routeStep = ROUTE_STEP.find(([r]) => r.test(path))?.[1];
+  const step = p ? (routeStep ?? STEP_OF[p.stage] ?? -1) : -1;
 
   const item = (to: string | null, label: string, no: string | null, end = false) =>
     to ? (
@@ -71,7 +77,10 @@ export function Layout() {
         <div className="pt-3">{item('/', zh.nav.lobby, null, true)}</div>
         <div className="mt-2 border-t border-line pt-2">{NAV.map((n) => item(n.to(pid), zh.nav[n.key], n.no))}</div>
         <div className="flex-1" />
-        <div className="border-t border-line py-2">{item('/settings', zh.nav.settings, null)}</div>
+        <div className="border-t border-line py-2">
+          {item(pid ? `/p/${pid}/assets` : '/assets', zh.nav.library, null)}
+          {item('/settings', zh.nav.settings, null)}
+        </div>
       </nav>
 
       <header className="border-b border-line flex items-center px-5 gap-5 min-w-0">

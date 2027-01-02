@@ -16,6 +16,7 @@ All seven slices of the plan are built and accepted on the development machine (
 | 4 Final and accumulation | 1080p final (BGM ducking, loudness normalisation, SRT/burn-in, cover), final lock, effect library, retro → AGENTS.md rules as a diff, Skill export, cost report | 15/15 |
 | 5–6 Desktop | Tauri 2 shell source; staged `resources/` (Node, FFmpeg, Chrome Headless Shell, server, UI) verified in production mode with a bare PATH | 7/7 |
 | 7 Portability | portable copy, health check, cache rebuild, keeps working at a new path | 7/7 |
+| Post-production | workflow 素材 → 粗剪 → 动画 → 特效 → 字幕 → 审片; import wizard (role + order per file); Premiere-style timeline after the rough cut (razor, ripple delete/trim, reorder, B-roll on V2, music, captions, undo/redo); live program monitor in the browser; subtitle styles; hover previews for every effect and transition | 24/24 |
 | Motion toolkit | 15 templates incl. picture-in-picture, split screen, art text, keyframe layers, code animation, path annotation, lower third; keyframes on any layer; 13 transitions; form-based inspector with presets and instant in-browser preview | 20/20 |
 
 **Desktop:** the Tauri shell compiles on the dev machine with a toolchain kept entirely on D: (`pnpm build:desktop`, see [`docs/DESKTOP.md`](docs/DESKTOP.md)). Window, single instance and clean shutdown are verified. Still open: an installer test on a clean VM. AI providers run as the visibly labelled **mock** provider during development; real OpenAI-compatible and Anthropic adapters exist and are configured in Settings.
@@ -30,7 +31,7 @@ node scripts/make-samples.mjs                    # synthetic test footage + musi
 pnpm build; pnpm start                           # http://127.0.0.1:4317 (or the next free port)
 ```
 
-Acceptance: `pnpm accept:slice1` … `accept:slice4`, `accept:slice7`, `pnpm run stage && pnpm accept:desktop`. Unit tests: `pnpm test`.
+Acceptance: `pnpm accept:slice1` … `accept:slice4`, `accept:slice7`, `accept:motion`, `accept:voice`, `accept:post`, `pnpm run stage && pnpm accept:desktop`. Unit tests: `pnpm test`.
 
 Data: projects in `D:\AIClip Projects`; settings, caches, logs and temp files in `D:\AIClip Data` (override with `AICLIP_DATA_DIR`). API keys go to Windows Credential Manager. Nothing is written to the system drive by default.
 

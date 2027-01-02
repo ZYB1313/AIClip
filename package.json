@@ -2,7 +2,7 @@
   "name": "aiclip",
   "private": true,
   "type": "module",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "packageManager": "pnpm@12.31.0",
   "engines": {
     "node": ">=24"
@@ -24,6 +24,7 @@
     "accept:slice7": "tsx scripts/accept/slice7.ts",
     "accept:motion": "tsx scripts/accept/motion.ts",
     "accept:voice": "tsx scripts/accept/voice.ts",
+    "accept:post": "tsx scripts/accept/post.ts",
     "build:desktop": "node scripts/build-desktop.mjs"
   },
   "devDependencies": {

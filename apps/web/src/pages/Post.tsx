@@ -1,0 +1,531 @@
+import { useCallback, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { PlayerRef } from '@remotion/player';
+import { FRAME_TRANSITIONS, formatTimecode, SubtitleStyleSchema, TRANSITION_LABELS, TRANSITIONS, type Asset, type AudioPlan, type Beatmap, type EffectManifest, type Shot, type ShotPlan, type SubtitleStyle, type Timeline, type TimelineOp } from '@aiclip/core';
+import { api, fileUrl, isActive, latestJob, useProject, useProjectEvents } from '../api';
+import { FontPicker } from '../components/FontPicker';
+import { JobLine } from '../components/Jobs';
+import { TransitionThumb } from '../components/motion/EffectPreview';
+import { captionCss, ProgramMonitor, type ProgramData } from '../components/post/Program';
+import { ASSET_MIME, TimelineEditor, type Sel, type TlState } from '../components/post/TimelineEditor';
+import { zh } from '../i18n/zh';
+import { useUi } from '../store';
+import { defaultsOf, Dictionary, Inspector, MusicBar } from './Director';
+
+const t = zh.post;
+type Panel = 'motion' | 'fx' | 'subs' | 'bin';
+interface DirectorData {
+  beatmap: Beatmap | null;
+  audioPlan: AudioPlan | null;
+  shotPlan: ShotPlan | null;
+  effects: EffectManifest[];
+  timeline: Timeline | null;
+}
+
+/**
+ * The post-production workspace after the rough cut (动画 / 特效 / 字幕): program monitor, a panel per step,
+ * and a Premiere-style timeline that stays editable in every step.
+ */
+export function Post() {
+  const { id, panel: rawPanel } = useParams() as { id: string; panel?: string };
+  const panel: Panel = (['motion', 'fx', 'subs', 'bin'] as const).includes(rawPanel as Panel) ? (rawPanel as Panel) : 'motion';
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const notify = useUi((s) => s.notify);
+  const { data: proj } = useProject(id);
+  const locked = Boolean(proj?.project.gates.roughcutLocked);
+  const tlKey = ['tlstate', id];
+  const progKey = ['program', id];
+  const dirKey = ['director', id];
+  const { data: st } = useQuery({ queryKey: tlKey, queryFn: () => api<TlState>('GET', `/api/projects/${id}/timeline/state`), enabled: locked });
+  const { data: program } = useQuery({ queryKey: progKey, queryFn: () => api<ProgramData>('GET', `/api/projects/${id}/program`), enabled: locked });
+  const { data: dir } = useQuery({ queryKey: dirKey, queryFn: () => api<DirectorData>('GET', `/api/projects/${id}/director`), enabled: locked });
+  useProjectEvents(id, undefined, [tlKey, progKey, dirKey]);
+
+  const player = useRef<PlayerRef>(null);
+  const [frame, setFrame] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [sel, setSel] = useState<Sel>(null);
+  const [busy, setBusy] = useState(false);
+  const [sub, setSub] = useState<'inspector' | 'dictionary'>('inspector');
+
+  const refresh = useCallback(() => {
+    void qc.invalidateQueries({ queryKey: progKey });
+    void qc.invalidateQueries({ queryKey: dirKey });
+    void qc.invalidateQueries({ queryKey: ['project', id] });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+  const seek = useCallback((f: number) => {
+    setFrame(f);
+    player.current?.seekTo(f);
+  }, []);
+  const onOp = async (op: TimelineOp) => {
+    setBusy(true);
+    try {
+      const r = await api<TlState & { label: string }>('POST', `/api/projects/${id}/timeline/edit`, { op });
+      qc.setQueryData(tlKey, r);
+      refresh();
+    } catch (e) {
+      notify((e as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const history = async (kind: 'undo' | 'redo') => {
+    try {
+      const r = await api<TlState & { label: string }>('POST', `/api/projects/${id}/timeline/${kind}`);
+      qc.setQueryData(tlKey, r);
+      refresh();
+      notify(`${kind === 'undo' ? t.undone : t.redone}：${r.label}`);
+    } catch (e) {
+      notify((e as Error).message, 'error');
+    }
+  };
+  const call = async (method: string, path: string, body?: object) => {
+    try {
+      const r = await api(method, `/api/projects/${id}${path}`, body);
+      void qc.invalidateQueries({ queryKey: tlKey });
+      refresh();
+      return r ?? true;
+    } catch (e) {
+      notify((e as Error).message, 'error');
+    }
+  };
+
+  const project = proj?.project;
+  if (!project) return <div className="p-6 text-mute">{zh.common.loading}</div>;
+  if (!locked)
+    return (
+      <div className="p-6 text-mute space-y-3">
+        <div>{t.needLock}</div>
+        <Link className="btn btn-primary" to={`/p/${id}/roughcut`}>
+          {t.goRoughcut}
+        </Link>
+      </div>
+    );
+
+  const fps = st?.timeline.fps ?? 30;
+  const shots = st?.shotPlan?.shots ?? [];
+  const shot = sel?.track === 'v2' ? (dir?.shotPlan?.shots.find((s) => s.id === sel.id) ?? null) : null;
+  const jShot = latestJob(proj?.jobs, 'shot_generate');
+  const jStory = latestJob(proj?.jobs, 'storyboard_plan');
+  const jMusic = latestJob(proj?.jobs, 'music_plan');
+  const jPreview = latestJob(proj?.jobs, 'preview_assemble');
+  const assets = proj?.assets ?? [];
+
+  const select = (s: Sel) => {
+    setSel(s);
+    if (s?.track === 'v2' && panel !== 'motion' && panel !== 'fx') navigate(`/p/${id}/edit/motion`);
+    if (s?.track === 'sub' && panel !== 'subs') navigate(`/p/${id}/edit/subs`);
+  };
+
+  return (
+    <div className="h-full grid gap-2 p-2 min-h-0" style={{ gridTemplateColumns: 'minmax(360px, 440px) minmax(0, 1fr)', gridTemplateRows: 'minmax(0, 1fr) 272px' }}>
+      {/* panel */}
+      <section className="panel flex flex-col min-h-0">
+        <div className="flex border-b border-line shrink-0">
+          {(['motion', 'fx', 'subs', 'bin'] as const).map((k) => (
+            <button key={k} className={`flex-1 h-9 text-xs ${panel === k ? 'text-ink border-b-2 border-accent' : 'text-mute hover:text-ink'}`} onClick={() => navigate(`/p/${id}/edit/${k}`)}>
+              {t.panels[k]}
+            </button>
+          ))}
+        </div>
+        <div className="flex-1 overflow-auto p-3 min-h-0">
+          {panel === 'motion' && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  className="btn btn-sm btn-primary"
+                  disabled={project.gates.storyboardLocked || isActive(jStory)}
+                  onClick={() => void call('POST', '/storyboard/plan', { force: !project.gates.musicLocked && confirm(`${zh.director.musicFirst}\n仍然继续？`) })}
+                >
+                  {zh.director.planStoryboard}
+                </button>
+                <button className="btn btn-sm" disabled={!shots.length || isActive(jShot)} onClick={() => void call('POST', '/shots/generate', {})}>
+                  生成全部动效
+                </button>
+                {dir?.shotPlan && (
+                  <button className="btn btn-sm" onClick={() => void call('POST', `/storyboard/${project.gates.storyboardLocked ? 'unlock' : 'lock'}`)}>
+                    {project.gates.storyboardLocked ? zh.director.unlockStoryboard : zh.director.lockStoryboard}
+                  </button>
+                )}
+                <Link className="btn btn-sm" to={`/p/${id}/director`}>
+                  {t.cards}
+                </Link>
+              </div>
+              <JobLine job={jStory} />
+              <JobLine job={jShot} />
+              <details>
+                <summary className="text-xs text-mute cursor-pointer">{zh.director.music}</summary>
+                <div className="mt-2">
+                  <MusicBar id={id} data={dir} musicLocked={project.gates.musicLocked} busy={isActive(jMusic)} job={jMusic} onCall={call} bgms={assets.filter((a) => a.kind === 'bgm')} />
+                </div>
+              </details>
+              <div className="flex border-b border-line">
+                {(['inspector', 'dictionary'] as const).map((k) => (
+                  <button key={k} className={`flex-1 h-8 text-xs ${sub === k ? 'text-ink border-b-2 border-primary' : 'text-mute'}`} onClick={() => setSub(k)}>
+                    {t[k]}
+                  </button>
+                ))}
+              </div>
+              {sub === 'inspector' &&
+                (shot ? (
+                  <Inspector id={id} shot={shot} effects={dir?.effects ?? []} fps={fps} locked={project.gates.storyboardLocked} onCall={call} busy={isActive(jShot)} assets={assets} />
+                ) : (
+                  <div className="text-xs text-mute">{t.motionHint}</div>
+                ))}
+              {sub === 'dictionary' && (
+                <Dictionary
+                  effects={dir?.effects ?? []}
+                  shot={shot}
+                  projectId={id}
+                  assets={assets}
+                  onApply={(e, preset) => {
+                    if (!shot) return;
+                    void call('PATCH', `/shots/${shot.id}`, { effectId: e.id, layout: e.layouts[0], params: { ...defaultsOf(e), ...preset } }).then((ok) => ok && setSub('inspector'));
+                  }}
+                />
+              )}
+            </div>
+          )}
+          {panel === 'fx' && <FxPanel shot={shot} shots={dir?.shotPlan?.shots ?? []} fps={fps} locked={project.gates.storyboardLocked} onCall={call} />}
+          {panel === 'subs' && st && <SubsPanel id={id} style={project.subtitleStyle} st={st} frame={frame} sel={sel} onSelect={setSel} onSeek={seek} onOp={onOp} defaultFont={program?.defaultFont ?? 'Microsoft YaHei'} onSaved={refresh} />}
+          {panel === 'bin' && <BinPanel id={id} assets={assets} frame={frame} fps={fps} duration={st?.timeline.durationFrames ?? 0} onOp={onOp} />}
+        </div>
+      </section>
+
+      {/* monitor */}
+      <section className="panel flex flex-col min-h-0">
+        <div className="px-3 h-9 flex items-center gap-2 border-b border-line shrink-0">
+          <span className="h-title">{t.monitor}</span>
+          <span className="text-[10px] text-faint truncate">{t.live}</span>
+          <span className="flex-1" />
+          <span className="tc text-xs text-ink">{formatTimecode(frame / fps, 2)}</span>
+          <button className="btn btn-sm btn-accent" disabled={isActive(jPreview)} onClick={() => void call('POST', '/previews', {}).then((ok) => ok && navigate(`/p/${id}/review`))}>
+            {t.renderReview}
+          </button>
+        </div>
+        <div className="flex-1 min-h-0 min-w-0 bg-black grid place-items-center p-1 overflow-hidden">
+          {program ? (
+            <div className="w-full h-full min-w-0 min-h-0">
+              <ProgramMonitor ref={player} data={program} onFrame={setFrame} onPlaying={setPlaying} />
+            </div>
+          ) : (
+            <span className="text-mute text-xs">{zh.common.loading}</span>
+          )}
+        </div>
+        <JobLine job={jPreview} />
+      </section>
+
+      {/* timeline */}
+      <section className="panel col-span-2 min-h-0 overflow-hidden">
+        {st ? (
+          <TimelineEditor
+            projectId={id}
+            st={st}
+            assets={assets}
+            effects={dir?.effects ?? []}
+            frame={frame}
+            playing={playing}
+            onSeek={seek}
+            onTogglePlay={() => (player.current?.isPlaying() ? player.current.pause() : player.current?.play())}
+            sel={sel}
+            onSelect={select}
+            onOp={onOp}
+            onUndo={() => void history('undo')}
+            onRedo={() => void history('redo')}
+            busy={busy}
+          />
+        ) : (
+          <div className="p-4 text-mute text-xs">{zh.common.loading}</div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ 特效: transitions and cut effects with previews
+const CHOICES = TRANSITIONS.filter((x) => TRANSITION_LABELS[x]);
+
+function FxPanel({ shot, shots, fps, locked, onCall }: { shot: Shot | null; shots: Shot[]; fps: number; locked: boolean; onCall: (m: string, p: string, b?: object) => Promise<unknown> }) {
+  const [all, setAll] = useState<string>('dissolve');
+  const [dur, setDur] = useState(Math.round(fps / 3));
+  const ro = locked || !shot || shot.locked;
+  const set = (k: 'transitionIn' | 'transitionOut', type: string) => shot && void onCall('PATCH', `/shots/${shot.id}`, { [k]: { type, durationFrames: type === 'cut' ? 0 : shot[k].durationFrames || dur } });
+  return (
+    <div className="space-y-4 text-xs">
+      <div className="text-mute">{t.fxHint}</div>
+      {shot && (
+        <div className="flex items-center gap-2">
+          <span className="h-title">{shot.id}</span>
+          <span className="tc text-mute">
+            {formatTimecode(shot.startFrame / fps)}–{formatTimecode(shot.endFrame / fps)}
+          </span>
+          {shot.locked && <span className="chip text-ok">已锁定</span>}
+        </div>
+      )}
+      {(['transitionIn', 'transitionOut'] as const).map((k) => (
+        <div key={k} className="space-y-1.5">
+          <div className="flex items-center gap-2">
+            <span className="label !mb-0">{k === 'transitionIn' ? t.fxIn : t.fxOut}</span>
+            <span className="flex-1" />
+            <span className="text-mute">{t.fxDur}</span>
+            <input
+              type="number"
+              className="input !w-16 !h-7 tc"
+              min={2}
+              max={60}
+              disabled={ro || !shot || shot[k].type === 'cut'}
+              value={shot ? shot[k].durationFrames : dur}
+              onChange={(e) => shot && void onCall('PATCH', `/shots/${shot.id}`, { [k]: { ...shot[k], durationFrames: Math.max(2, Number(e.target.value)) } })}
+            />
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {CHOICES.map((x) => (
+              <button key={x} disabled={ro} onClick={() => set(k, x)} className={`text-left border ${shot?.[k].type === x ? 'border-accent' : 'border-line hover:border-mute'} disabled:opacity-60`}>
+                <TransitionThumb type={x} durationFrames={shot?.[k].durationFrames || dur} />
+                <div className="px-1 py-0.5 text-[10px] truncate">
+                  {TRANSITION_LABELS[x]}
+                  {FRAME_TRANSITIONS.includes(x) ? ' · 整画面' : ''}
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+      <div className="border-t border-line pt-3 space-y-2">
+        <div className="label">{t.fxAll}</div>
+        <div className="flex items-center gap-2">
+          <select className="input !h-8" value={all} onChange={(e) => setAll(e.target.value)}>
+            {CHOICES.map((x) => (
+              <option key={x} value={x}>
+                {TRANSITION_LABELS[x]}
+              </option>
+            ))}
+          </select>
+          <input type="number" className="input !w-16 !h-8 tc" value={dur} min={2} max={60} onChange={(e) => setDur(Number(e.target.value))} title={t.fxDur} />
+          <button
+            className="btn btn-sm"
+            disabled={locked || shots.length < 2}
+            onClick={async () => {
+              for (const s of shots.slice(1)) if (!s.locked) await onCall('PATCH', `/shots/${s.id}`, { transitionIn: { type: all, durationFrames: all === 'cut' ? 0 : dur } });
+            }}
+          >
+            {t.fxAllBtn}
+          </button>
+        </div>
+        <div className="text-[10px] text-faint">叠化、推入、擦除作用在动效层 / 整屏镜头；推近冲击、闪白、故障、震动作用在整个画面，人物镜头也能用。</div>
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ 字幕: style + caption list
+function SubsPanel(props: { id: string; style: SubtitleStyle; st: TlState; frame: number; sel: Sel; onSelect: (s: Sel) => void; onSeek: (f: number) => void; onOp: (op: TimelineOp) => Promise<void>; defaultFont: string; onSaved: () => void }) {
+  const { st, frame, onOp } = props;
+  const qc = useQueryClient();
+  const notify = useUi((s) => s.notify);
+  const [style, setStyle] = useState<SubtitleStyle>(SubtitleStyleSchema.parse(props.style ?? {}));
+  const [editing, setEditing] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const fps = st.timeline.fps;
+  const dirty = JSON.stringify(style) !== JSON.stringify(SubtitleStyleSchema.parse(props.style ?? {}));
+  const set = (p: Partial<SubtitleStyle>) => setStyle({ ...style, ...p });
+  const save = async () => {
+    try {
+      await api('PATCH', `/api/projects/${props.id}`, { subtitleStyle: style });
+      await qc.invalidateQueries({ queryKey: ['project', props.id] });
+      props.onSaved();
+      notify(t.subsSaved);
+    } catch (e) {
+      notify((e as Error).message, 'error');
+    }
+  };
+  const cur = st.captions.find((c) => frame >= c.startFrame && frame < c.endFrame);
+  const css = captionCss(style, 160, props.defaultFont);
+  return (
+    <div className="space-y-4 text-xs">
+      <div className="space-y-2">
+        <div className="flex items-center gap-2">
+          <span className="label !mb-0">{t.subsStyle}</span>
+          <span className="flex-1" />
+          <button className="btn btn-sm btn-primary" disabled={!dirty} onClick={() => void save()}>
+            {zh.common.save}
+          </button>
+        </div>
+        <div className="relative bg-[#333] overflow-hidden" style={{ height: 160 }}>
+          <div className="absolute inset-0" style={{ background: 'linear-gradient(135deg,#3a4150,#1d2027)' }} />
+          <div style={css.wrap}>
+            <span style={css.text}>{cur?.text ?? '字幕示例：今天聊聊剪辑'}</span>
+          </div>
+        </div>
+        <label className="block">
+          <span className="label">{t.font}</span>
+          <FontPicker value={style.fontName || props.defaultFont} onChange={(f) => set({ fontName: f })} sample="字幕示例：今天聊聊剪辑" />
+        </label>
+        <div className="grid grid-cols-[70px_1fr_40px] items-center gap-x-2 gap-y-1.5">
+          <span className="text-mute">{t.size}</span>
+          <input type="range" min={8} max={40} step={0.5} value={style.fontSize} onChange={(e) => set({ fontSize: Number(e.target.value) })} className="accent-[var(--color-accent)]" />
+          <span className="tc">{style.fontSize}</span>
+          <span className="text-mute">{t.outline}</span>
+          <input type="range" min={0} max={4} step={0.1} value={style.outline} disabled={style.box} onChange={(e) => set({ outline: Number(e.target.value) })} className="accent-[var(--color-accent)]" />
+          <span className="tc">{style.outline}</span>
+          <span className="text-mute">{t.margin}</span>
+          <input type="range" min={0} max={120} step={1} value={style.marginV} onChange={(e) => set({ marginV: Number(e.target.value) })} className="accent-[var(--color-accent)]" />
+          <span className="tc">{style.marginV}</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-1">
+            {t.color} <input type="color" value={style.color} onChange={(e) => set({ color: e.target.value.toUpperCase() })} />
+          </label>
+          <label className="flex items-center gap-1">
+            {t.outlineColor} <input type="color" value={style.outlineColor} onChange={(e) => set({ outlineColor: e.target.value.toUpperCase() })} />
+          </label>
+          <label className="flex items-center gap-1">
+            <input type="checkbox" checked={style.bold} onChange={(e) => set({ bold: e.target.checked })} /> {t.bold}
+          </label>
+          <label className="flex items-center gap-1">
+            <input type="checkbox" checked={style.box} onChange={(e) => set({ box: e.target.checked })} /> {t.box}
+          </label>
+          {style.box && (
+            <>
+              <input type="color" value={style.boxColor} onChange={(e) => set({ boxColor: e.target.value.toUpperCase() })} title={t.boxColor} />
+              <input type="range" min={0} max={1} step={0.05} value={style.boxOpacity} onChange={(e) => set({ boxOpacity: Number(e.target.value) })} title={t.boxOpacity} className="w-20" />
+            </>
+          )}
+        </div>
+        <div className="flex gap-1">
+          <span className="text-mute mr-1 self-center">{t.position}</span>
+          {(['bottom', 'middle', 'top'] as const).map((p) => (
+            <button key={p} className={`btn btn-sm ${style.position === p ? 'border-accent text-ink' : ''}`} onClick={() => set({ position: p })}>
+              {t.positions[p]}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-2 border-t border-line pt-3">
+        <div className="flex items-center gap-1 flex-wrap">
+          <span className="label !mb-0 mr-1">
+            {t.subsList} {st.captions.length}
+          </span>
+          <span className="flex-1" />
+          <button className="btn btn-sm" onClick={() => void onOp({ op: 'captionAdd', startFrame: frame, endFrame: frame + 2 * fps, text: '新字幕' })}>
+            {t.subsAdd}
+          </button>
+          <button className="btn btn-sm" disabled={!cur} onClick={() => cur && void onOp({ op: 'captionSplit', id: cur.id, frame })}>
+            {t.subsSplit}
+          </button>
+        </div>
+        <ol className="space-y-1">
+          {st.captions.map((c, i) => {
+            const active = cur?.id === c.id;
+            const selected = props.sel?.track === 'sub' && props.sel.id === c.id;
+            return (
+              <li key={c.id} className={`border px-2 py-1.5 ${selected ? 'border-accent' : active ? 'border-mute' : 'border-line'} bg-panel2`}>
+                <div className="flex items-center gap-2 text-[10px] text-mute">
+                  <button
+                    className="tc hover:text-ink"
+                    onClick={() => {
+                      props.onSeek(c.startFrame);
+                      props.onSelect({ track: 'sub', id: c.id });
+                    }}
+                  >
+                    {formatTimecode(c.startFrame / fps, 2)} → {formatTimecode(c.endFrame / fps, 2)}
+                  </button>
+                  <span className="flex-1" />
+                  <button className="hover:text-ink" disabled={i === st.captions.length - 1} onClick={() => void onOp({ op: 'captionMerge', id: c.id })} title={t.subsMerge}>
+                    ⤓ {t.subsMerge}
+                  </button>
+                  <button className="hover:text-danger" onClick={() => void onOp({ op: 'captionDelete', id: c.id })}>
+                    ✕
+                  </button>
+                </div>
+                {editing === c.id ? (
+                  <textarea
+                    autoFocus
+                    className="textarea mt-1 h-14 text-[13px]"
+                    value={text}
+                    onChange={(e) => setText(e.target.value)}
+                    onBlur={() => {
+                      setEditing(null);
+                      if (text.trim() && text.trim() !== c.text) void onOp({ op: 'captionEdit', id: c.id, text });
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) (e.preventDefault(), (e.target as HTMLTextAreaElement).blur());
+                      if (e.key === 'Escape') setEditing(null);
+                    }}
+                  />
+                ) : (
+                  <div
+                    className="text-[13px] text-ink mt-0.5 cursor-text"
+                    onClick={() => {
+                      setEditing(c.id);
+                      setText(c.text);
+                    }}
+                  >
+                    {c.text}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ 素材箱: drag B-roll onto V2
+function BinPanel({ id, assets, frame, fps, duration, onOp }: { id: string; assets: Asset[]; frame: number; fps: number; duration: number; onOp: (op: TimelineOp) => Promise<void> }) {
+  const visuals = assets.filter((a) => ['broll', 'image', 'screenshot', 'generated'].includes(a.kind) && (a.probe.hasVideo || a.kind !== 'generated'));
+  const [pick, setPick] = useState<string | null>(null);
+  const [len, setLen] = useState(3);
+  const still = (a: Asset) => ['image', 'screenshot'].includes(a.kind) || a.probe.duration < 0.3;
+  return (
+    <div className="space-y-3 text-xs">
+      <div className="text-mute">{t.binHint}</div>
+      {!visuals.length && (
+        <div className="text-faint">
+          {t.noVisuals}{' '}
+          <Link className="text-primary hover:underline" to={`/p/${id}/media`}>
+            {zh.nav.media}
+          </Link>
+        </div>
+      )}
+      <div className="grid grid-cols-2 gap-2">
+        {visuals.map((a) => (
+          <div
+            key={a.id}
+            draggable
+            onDragStart={(e) => {
+              e.dataTransfer.setData(ASSET_MIME, JSON.stringify({ id: a.id, duration: a.probe.duration, still: still(a) }));
+              e.dataTransfer.effectAllowed = 'copy';
+            }}
+            onClick={() => {
+              setPick(a.id);
+              setLen(still(a) ? 3 : Math.min(5, Math.round(a.probe.duration * 10) / 10));
+            }}
+            className={`border cursor-grab bg-panel2 ${pick === a.id ? 'border-accent' : 'border-line hover:border-mute'}`}
+          >
+            <div className="aspect-video bg-black relative">
+              {a.posterPath && <img src={fileUrl(id, a.posterPath)} className="w-full h-full object-cover pointer-events-none" />}
+              {!still(a) && <span className="absolute right-1 bottom-1 text-[10px] bg-black/70 px-1 tc">{formatTimecode(a.probe.duration)}</span>}
+            </div>
+            <div className="px-1.5 py-1 truncate text-[11px]">{a.originalName}</div>
+          </div>
+        ))}
+      </div>
+      {pick && (
+        <div className="flex items-center gap-2 border-t border-line pt-2">
+          <span className="text-mute">{t.placeLen}</span>
+          <input type="number" className="input !w-20 !h-8 tc" min={0.5} step={0.5} value={len} onChange={(e) => setLen(Number(e.target.value))} />
+          <button className="btn btn-sm btn-primary" disabled={frame >= duration} onClick={() => void onOp({ op: 'placeMedia', assetId: pick, startFrame: frame, endFrame: Math.min(duration, frame + Math.round(len * fps)) })}>
+            {t.placeAt} {formatTimecode(frame / fps)}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
