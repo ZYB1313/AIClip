@@ -2,17 +2,18 @@ import { useCallback, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { PlayerRef } from '@remotion/player';
-import { captionDisplayText, FRAME_TRANSITIONS, formatTimecode, isVisualAsset, SubtitleStyleSchema, TRANSITION_LABELS, TRANSITIONS, type Asset, type AudioPlan, type Beatmap, type EffectManifest, type Shot, type ShotPlan, type SubtitleStyle, type Timeline, type TimelineOp, type JobRecord, type Replacement } from '@aiclip/core';
+import { captionDisplayText, FRAME_TRANSITIONS, formatTimecode, isAutoBroll, isVisualAsset, needsHand, SubtitleStyleSchema, TRANSITION_LABELS, TRANSITIONS, type Asset, type AudioPlan, type Project, type Beatmap, type EffectManifest, type Shot, type ShotPlan, type SubtitleStyle, type Timeline, type TimelineOp, type JobRecord, type Replacement } from '@aiclip/core';
 import { api, fileUrl, isActive, latestJob, useProject, useProjectEvents } from '../api';
 import { DeleteButton, useDeleteAsset } from '../components/AssetActions';
-import { AnalysisButton, AnalysisLine, AutoBroll } from '../components/Footage';
+import { AnalysisButton, AnalysisLine, AssetPrefToggles, AutoBroll } from '../components/Footage';
+import { SourceMonitor } from '../components/post/SourceMonitor';
 import { FontPicker } from '../components/FontPicker';
 import { ImportWizard } from '../components/ImportWizard';
 import { ReplaceRows, useApplyReplacements } from '../components/TranscriptionSettings';
 import { JobLine } from '../components/Jobs';
 import { TransitionThumb } from '../components/motion/EffectPreview';
 import { captionCss, ProgramMonitor, type ProgramData } from '../components/post/Program';
-import { ASSET_MIME, TimelineEditor, type Sel, type TlState } from '../components/post/TimelineEditor';
+import { ASSET_MIME, selIds, TimelineEditor, type AssetDrag, type Sel, type TlState } from '../components/post/TimelineEditor';
 import { zh } from '../i18n/zh';
 import { ask, useUi } from '../store';
 import { defaultsOf, Dictionary, Inspector, MusicBar } from './Director';
@@ -111,7 +112,8 @@ export function Post() {
 
   const fps = st?.timeline.fps ?? 30;
   const shots = st?.shotPlan?.shots ?? [];
-  const shot = sel?.track === 'v2' ? (dir?.shotPlan?.shots.find((s) => s.id === sel.id) ?? null) : null;
+  const shot = sel?.track === 'v2' && selIds(sel).length === 1 ? (dir?.shotPlan?.shots.find((s) => s.id === sel.id) ?? null) : null;
+  const tlShot = sel?.track === 'v2' && selIds(sel).length === 1 ? (st?.shotPlan?.shots.find((s) => s.id === sel.id) ?? null) : null;
   const jShot = latestJob(proj?.jobs, 'shot_generate');
   const jStory = latestJob(proj?.jobs, 'storyboard_plan');
   const jMusic = latestJob(proj?.jobs, 'music_plan');
@@ -120,7 +122,7 @@ export function Post() {
 
   const select = (s: Sel) => {
     setSel(s);
-    if (s?.track === 'v2' && panel !== 'motion' && panel !== 'fx') navigate(`/p/${id}/edit/motion`);
+    if (s?.track === 'v2' && panel !== 'motion' && panel !== 'fx' && panel !== 'bin') navigate(`/p/${id}/edit/motion`);
     if (s?.track === 'sub' && panel !== 'subs') navigate(`/p/${id}/edit/subs`);
   };
 
@@ -177,6 +179,7 @@ export function Post() {
                   </button>
                 ))}
               </div>
+              {sub === 'inspector' && shot && isAutoBroll(shot) && <AutoShotBar shot={shot} fps={fps} onCall={call} onHand={() => navigate(`/p/${id}/edit/bin`)} />}
               {sub === 'inspector' &&
                 (shot ? (
                   <Inspector id={id} shot={shot} effects={dir?.effects ?? []} fps={fps} locked={project.gates.storyboardLocked} onCall={call} busy={isActive(jShot)} assets={assets} />
@@ -199,7 +202,26 @@ export function Post() {
           )}
           {panel === 'fx' && <FxPanel shot={shot} shots={dir?.shotPlan?.shots ?? []} fps={fps} locked={project.gates.storyboardLocked} onCall={call} />}
           {panel === 'subs' && st && <SubsPanel id={id} style={project.subtitleStyle} st={st} frame={frame} sel={sel} onSelect={setSel} onSeek={seek} onOp={onOp} defaultFont={program?.defaultFont ?? 'Microsoft YaHei'} onSaved={refresh} />}
-          {panel === 'bin' && <BinPanel id={id} assets={assets} jobs={proj?.jobs} locked={project.gates.storyboardLocked} frame={frame} fps={fps} duration={st?.timeline.durationFrames ?? 0} onOp={onOp} />}
+          {panel === 'bin' && (
+            <BinPanel
+              id={id}
+              assets={assets}
+              jobs={proj?.jobs}
+              locked={project.gates.storyboardLocked}
+              frame={frame}
+              fps={fps}
+              duration={st?.timeline.durationFrames ?? 0}
+              onOp={onOp}
+              prefs={project.brollPrefs}
+              target={tlShot}
+              shots={st?.shotPlan?.shots ?? []}
+              voiceOnly={Boolean(st && assets.length && (st.timeline.tracks.find((x) => x.id === 'a_roll')?.clips ?? []).every((c) => assets.find((a) => a.id === c.assetId)?.probe.hasVideo === false))}
+              onPick={(sh) => {
+                setSel({ track: 'v2', id: sh.id });
+                seek(sh.startFrame);
+              }}
+            />
+          )}
         </div>
       </section>
 
@@ -506,14 +528,72 @@ function SubsPanel(props: { id: string; style: SubtitleStyle; st: TlState; frame
   );
 }
 
-// ------------------------------------------------------------------ 素材箱: drag B-roll onto V2
-function BinPanel({ id, assets, jobs, locked, frame, fps, duration, onOp }: { id: string; assets: Asset[]; jobs?: JobRecord[]; locked: boolean; frame: number; fps: number; duration: number; onOp: (op: TimelineOp) => Promise<void> }) {
+// ------------------------------------------------------------------ 自动配的画面: why, how sure, turn it down
+function AutoShotBar({ shot, fps, onCall, onHand }: { shot: Shot; fps: number; onCall: (m: string, p: string, b?: object) => Promise<unknown>; onHand: () => void }) {
+  const notify = useUi((s) => s.notify);
+  const hand = needsHand(shot);
+  const conf = /把握 (\d+)%/.exec(shot.intentNote)?.[1];
+  return (
+    <div className={`border p-2 space-y-1.5 text-[11px] ${hand ? 'border-warn' : 'border-line'} bg-panel2`}>
+      <div className="flex items-center gap-2">
+        <span className="chip">{t.autoShot}</span>
+        {hand && <span className="chip text-warn">⚠ {t.needsHand}</span>}
+        {conf && (
+          <span className={`tc ${Number(conf) < 35 ? 'text-warn' : Number(conf) >= 70 ? 'text-ok' : 'text-mute'}`}>
+            {t.confidence} {conf}%
+          </span>
+        )}
+        <span className="flex-1" />
+        <span className="tc text-faint">
+          {formatTimecode(shot.startFrame / fps)}–{formatTimecode(shot.endFrame / fps)}
+        </span>
+      </div>
+      <div className="text-mute leading-snug">{shot.intentNote.replace(/ · 把握 \d+%$/, '')}</div>
+      <div className="flex flex-wrap gap-1.5">
+        <button
+          className="btn btn-sm"
+          disabled={shot.locked}
+          onClick={() =>
+            void onCall('POST', '/broll/reject', { shotId: shot.id, rematch: true }).then((ok) => ok && notify(t.rejected))
+          }
+        >
+          {t.rejectRematch}
+        </button>
+        <button className="btn btn-sm" onClick={onHand}>
+          {t.handPick}
+        </button>
+        <button className="text-[10px] text-faint hover:text-ink" onClick={() => void onCall('POST', '/broll/reject', { shotId: shot.id, rematch: false }).then((ok) => ok && notify(t.prefsSaved))}>
+          {t.rejectOnly}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ 素材箱: drag B-roll onto V2, or pick a piece in the source monitor
+function BinPanel(props: {
+  id: string;
+  assets: Asset[];
+  jobs?: JobRecord[];
+  locked: boolean;
+  frame: number;
+  fps: number;
+  duration: number;
+  onOp: (op: TimelineOp) => Promise<void>;
+  prefs?: Project['brollPrefs'];
+  target: Shot | null;
+  shots: Shot[];
+  voiceOnly: boolean;
+  onPick: (s: Shot) => void;
+}) {
+  const { id, assets, jobs, locked, frame, fps, duration, onOp } = props;
   const visuals = assets.filter(isVisualAsset);
   const [pick, setPick] = useState<string | null>(null);
-  const [len, setLen] = useState(3);
   const [wizard, setWizard] = useState(false);
   const del = useDeleteAsset(id);
   const still = (a: Asset) => ['image', 'screenshot'].includes(a.kind) || a.probe.duration < 0.3;
+  const picked = visuals.find((a) => a.id === pick) ?? null;
+  const handSlots = props.shots.filter((s) => needsHand(s) || (props.voiceOnly && s.visualType === 'speaker' && !s.effectId && !s.customComponent));
   return (
     <div className="space-y-3 text-xs">
       <div className="flex items-center gap-2">
@@ -523,9 +603,30 @@ function BinPanel({ id, assets, jobs, locked, frame, fps, duration, onOp }: { id
         <span className="flex-1" />
         <AnalysisButton projectId={id} assets={visuals} jobs={jobs} />
       </div>
-      <AutoBroll projectId={id} jobs={jobs} disabled={!visuals.length || locked} />
+      <AutoBroll projectId={id} jobs={jobs} disabled={!visuals.length || locked} prefs={props.prefs} />
       {wizard && <ImportWizard projectId={id} assets={assets} initial={[]} preferVisuals onClose={() => setWizard(false)} />}
-      <div className="text-mute">{t.binHint}</div>
+      {props.shots.length > 0 && (
+        <details open={handSlots.length > 0}>
+          <summary className="label !mb-0 cursor-pointer">
+            {t.handList} {handSlots.length ? <span className="text-warn">{handSlots.length}</span> : ''}
+          </summary>
+          <div className="mt-1 space-y-0.5 max-h-32 overflow-auto">
+            {!handSlots.length && <div className="text-faint text-[10px]">{t.handListEmpty}</div>}
+            {handSlots.map((s) => (
+              <button key={s.id} className={`block w-full text-left truncate px-1 py-0.5 border ${props.target?.id === s.id ? 'border-accent text-ink' : 'border-transparent text-mute hover:text-ink'}`} onClick={() => props.onPick(s)} title={s.intentNote}>
+                <span className="tc text-faint mr-1">{formatTimecode(s.startFrame / fps)}</span>
+                <span className="text-warn mr-1">{needsHand(s) ? t.needsHand : t.gap}</span>
+                {s.text}
+              </button>
+            ))}
+          </div>
+        </details>
+      )}
+      {picked ? (
+        <SourceMonitor projectId={id} asset={picked} fps={fps} frame={frame} duration={duration} target={props.target} onOp={onOp} />
+      ) : (
+        <div className="text-mute">{t.binHint}</div>
+      )}
       {!visuals.length && (
         <div className="text-faint">
           {t.noVisuals}{' '}
@@ -540,14 +641,12 @@ function BinPanel({ id, assets, jobs, locked, frame, fps, duration, onOp }: { id
             key={a.id}
             draggable
             onDragStart={(e) => {
-              e.dataTransfer.setData(ASSET_MIME, JSON.stringify({ id: a.id, duration: a.probe.duration, still: still(a) }));
+              const d: AssetDrag = { id: a.id, duration: a.probe.duration, still: still(a), screen: a.kind === 'screenshot' };
+              e.dataTransfer.setData(ASSET_MIME, JSON.stringify(d));
               e.dataTransfer.effectAllowed = 'copy';
             }}
-            onClick={() => {
-              setPick(a.id);
-              setLen(still(a) ? 3 : Math.min(5, Math.round(a.probe.duration * 10) / 10));
-            }}
-            className={`border cursor-grab bg-panel2 ${pick === a.id ? 'border-accent' : 'border-line hover:border-mute'}`}
+            onClick={() => setPick(a.id)}
+            className={`border cursor-grab bg-panel2 ${pick === a.id ? 'border-accent' : 'border-line hover:border-mute'} ${props.prefs?.avoidAssetIds.includes(a.id) ? 'opacity-50' : ''}`}
           >
             <div className="aspect-video bg-black relative group/bin">
               {a.posterPath && <img src={fileUrl(id, a.posterPath)} className="w-full h-full object-cover pointer-events-none" />}
@@ -555,23 +654,17 @@ function BinPanel({ id, assets, jobs, locked, frame, fps, duration, onOp }: { id
               <DeleteButton className="absolute right-1 top-1 bg-black/60 opacity-0 group-hover/bin:opacity-100" onClick={() => void del(a)} />
             </div>
             <div className="px-1.5 py-1 space-y-0.5">
-              <div className="truncate text-[11px]" title={a.originalName}>
-                {a.originalName}
+              <div className="flex items-center gap-1">
+                <div className="truncate text-[11px] flex-1" title={a.originalName}>
+                  {a.originalName}
+                </div>
+                <AssetPrefToggles projectId={id} assetId={a.id} prefs={props.prefs} />
               </div>
               <AnalysisLine a={a} />
             </div>
           </div>
         ))}
       </div>
-      {pick && (
-        <div className="flex items-center gap-2 border-t border-line pt-2">
-          <span className="text-mute">{t.placeLen}</span>
-          <input type="number" className="input !w-20 !h-8 tc" min={0.5} step={0.5} value={len} onChange={(e) => setLen(Number(e.target.value))} />
-          <button className="btn btn-sm btn-primary" disabled={frame >= duration} onClick={() => void onOp({ op: 'placeMedia', assetId: pick, startFrame: frame, endFrame: Math.min(duration, frame + Math.round(len * fps)) })}>
-            {t.placeAt} {formatTimecode(frame / fps)}
-          </button>
-        </div>
-      )}
     </div>
   );
 }

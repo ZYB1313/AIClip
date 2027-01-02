@@ -177,6 +177,23 @@ Known issues:
 - Custom (AI-written) component shots are shown as the speaker picture in the browser monitor; the review cut and final render them.
 - Relocking the rough cut rebuilds the timeline from the transcript; manual timeline edits are replaced (old versions stay in `07-剪辑工程/versions`). The unlock button warns.
 
+## Feedback round 2: B-roll precision, taste, manual fills, V2 multi-select (`pnpm accept:broll`, 2027-01-03)
+
+**45/45 checks passed** (323 s). Regression: `pnpm accept:post` 24/24, `pnpm accept:voice` 23/23, `pnpm accept:slice2` 16/16, `pnpm test` 83/83 (12 new unit tests: clip pieces, piece-level picks, flawed frames, 想要/不要/不用/rejected pieces, second piece for long sentences, confidence through placements; shotSwap, shotMove, multi move/clear, locked refusals).
+
+- Matching on pieces: the voice-only cut gets 5 shots covering 100 %; the beach / night street / screenshot sentences show their clips; the two sentences nothing fits are placed but flagged `· 待人工补` (low confidence), the rest are not; every auto shot says why and how sure (`把握 NN%`); analyses are stamped `detail: 2`.
+- Taste: a 「不要城市夜景街道」 line keeps the street clip off (also out of rotation fills); an asset set to 不用 is never auto-placed; with the preferences cleared the beach clip comes back.
+- 「这里不要这段，换一段」: the piece is recorded for the sentence under it in `brollPrefs.rejects`, only that part is matched again (one undo step, the rest of V2 unchanged) and shows another picture.
+- Manual fill: a piece of the beach clip (in point 1.5 s) fills a 待人工补 slot; re-running auto B-roll keeps the hand-filled shot.
+- V2: swapping two clips exchanges the pictures and keeps the slot times; sliding a two-shot selection by 15 frames keeps their lengths and the track still tiles; two undos restore the picture track exactly.
+
+Also checked by hand in the browser (mock-only server on a copy of the acceptance project): 素材箱 → source monitor with I / O marks (3.0–4.5 s) filled into the selected 待人工补 slot (1.5 s at in point 3.01 s); drag a V2 clip onto another → swap, and back; Ctrl-click → 「已选 2 个」; the preferences panel; the auto-shot bar in the inspector and 「换一段」 re-matching frames 76–156 only. Found and fixed during that check: the click after a drag that ended on another clip was swallowed (selection did nothing once), and filling a slot left a 1-frame sliver (now covered when under ~0.3 s).
+
+Known issues:
+- With mock providers the pieces come only from file names (no per-frame descriptions) and the look-check (看图核对) is skipped with a log line; the piece-level matching and the check need a real VLM on `vlm` and a real LLM on `llm.plan`. The check adds one VLM call per 12 picks.
+- `shotMove` overwrites what lies at the destination (like Premiere's overwrite); the place it left shows the speaker again (black for a voice-over until filled).
+- Rubber-band (box) selection is not there yet; use Ctrl / Shift-click or Ctrl+A.
+
 ## Feedback round: voice-over + footage, transcription fixes, material handling (`pnpm accept:broll`, 2027-01-02)
 
 **29/29 checks passed** (175 s). Regression: `pnpm accept:voice` 23/23, `pnpm accept:post` 24/24, `pnpm accept:slice2` 16/16, `pnpm test` 71/71 (23 new unit tests: batch replacement, punctuation, B-roll matching and placement, STT chunk planning).

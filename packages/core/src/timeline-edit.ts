@@ -14,14 +14,18 @@ export const TimelineOpSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('delete'), clipIds: z.array(z.string()).min(1) }),
   /** ripple trim one edge of a dialogue clip to a new source frame */
   z.object({ op: z.literal('trim'), clipId: z.string(), edge: z.enum(['in', 'out']), srcFrame: z.number().int() }),
-  /** move a dialogue clip to another position in the clip order */
-  z.object({ op: z.literal('move'), clipId: z.string(), toIndex: z.number().int().min(0) }),
+  /** move dialogue clips (one, or several keeping their order) to a position in the order of the other clips */
+  z.object({ op: z.literal('move'), clipId: z.string().optional(), clipIds: z.array(z.string()).optional(), toIndex: z.number().int().min(0) }),
   z.object({ op: z.literal('gain'), clipId: z.string(), gainDb: z.number().min(-40).max(20) }),
   /** picture track: move the edges of a shot (neighbours give way) */
   z.object({ op: z.literal('shotBounds'), shotId: z.string(), startFrame: z.number().int(), endFrame: z.number().int() }),
   z.object({ op: z.literal('shotSplit'), frame: z.number().int() }),
   /** remove the motion/B-roll from a shot: it goes back to the speaker picture and merges with speaker neighbours */
-  z.object({ op: z.literal('shotClear'), shotId: z.string() }),
+  z.object({ op: z.literal('shotClear'), shotId: z.string().optional(), shotIds: z.array(z.string()).optional() }),
+  /** slide picture shots (B-roll / motion) by `delta` frames, keeping their length: the old place shows the speaker again, the new place is covered */
+  z.object({ op: z.literal('shotMove'), shotIds: z.array(z.string()).min(1), delta: z.number().int() }),
+  /** swap what two shots show; each slot keeps its time, words and transitions */
+  z.object({ op: z.literal('shotSwap'), a: z.string(), b: z.string() }),
   /** lay a B-roll / image over [startFrame, endFrame) of the picture track */
   z.object({
     op: z.literal('placeMedia'),
@@ -178,6 +182,10 @@ export function tidyCaptions(list: Caption[]): Caption[] {
 
 /** notes of a shot placed by the auto B-roll job (配音自动配画面); such shots may be re-matched */
 export const AUTO_BROLL_NOTE = '按口播自动配的画面';
+/** an auto B-roll shot the matcher was not sure about: shown as 待人工补 so the user fills it by hand */
+export const AUTO_BROLL_LOW_NOTE = `${AUTO_BROLL_NOTE} · 待人工补`;
+export const isAutoBroll = (s: Pick<Shot, 'notes'>) => s.notes.startsWith(AUTO_BROLL_NOTE);
+export const needsHand = (s: Pick<Shot, 'notes'>) => s.notes === AUTO_BROLL_LOW_NOTE;
 
 export const isSpeakerShot = (s: Shot) => s.visualType === 'speaker' && !s.effectId && !s.customComponent;
 
@@ -245,8 +253,8 @@ function remapAudio(ap: AudioPlan, m: FrameMap, fps: number): AudioPlan {
   return a;
 }
 
-function nextShotId(shots: Shot[]): string {
-  const n = shots.reduce((mx, s) => Math.max(mx, Number(/^S(\d+)$/.exec(s.id)?.[1] ?? 0)), 0) + 1;
+function nextShotId(shots: Shot[], reserved: Shot[] = []): string {
+  const n = [...shots, ...reserved].reduce((mx, s) => Math.max(mx, Number(/^S(\d+)$/.exec(s.id)?.[1] ?? 0)), 0) + 1;
   return `S${String(n).padStart(2, '0')}`;
 }
 
@@ -280,11 +288,11 @@ export function emptyShotPlan(tl: Timeline, now: string): ShotPlan {
 }
 
 /** Split the shot under `frame` (strictly inside it). Returns the right half. */
-function splitShotAt(shots: Shot[], frame: number): Shot | null {
+function splitShotAt(shots: Shot[], frame: number, reserved: Shot[] = []): Shot | null {
   const s = shots.find((x) => frame > x.startFrame && frame < x.endFrame);
   if (!s) return null;
   if (s.locked) throw new EditError(`镜头 ${s.id} 已锁定，不能切开`);
-  const right: Shot = { ...clone(s), id: nextShotId(shots), startFrame: frame, revision: 0, preview: undefined, locked: false };
+  const right: Shot = { ...clone(s), id: nextShotId(shots, reserved), startFrame: frame, revision: 0, preview: undefined, locked: false };
   if (right.customComponent) {
     // a custom component is registered under its own shot id; the right half starts as plain picture
     right.customComponent = undefined;
@@ -365,10 +373,13 @@ export function applyTimelineOp(input: EditState, rawOp: TimelineOp, ctx: EditCo
       if (op.edge === 'in') c.srcInFrame = clamp(op.srcFrame, 0, c.srcOutFrame - 1);
       else c.srcOutFrame = clamp(op.srcFrame, c.srcInFrame + 1, max);
     } else if (op.op === 'move') {
-      const i = clips.findIndex((x) => x.id === op.clipId);
-      if (i < 0) throw new EditError('找不到这个片段');
-      const [c] = clips.splice(i, 1);
-      clips.splice(clamp(op.toIndex, 0, clips.length), 0, c);
+      const ids = new Set(op.clipIds?.length ? op.clipIds : op.clipId ? [op.clipId] : []);
+      const moving = clips.filter((x) => ids.has(x.id));
+      if (!moving.length) throw new EditError('找不到这个片段');
+      const rest = clips.filter((x) => !ids.has(x.id));
+      rest.splice(clamp(op.toIndex, 0, rest.length), 0, ...moving);
+      clips.length = 0;
+      clips.push(...rest);
     }
     const newD = relayout(clips);
     track.clips = clips;
@@ -388,7 +399,7 @@ export function applyTimelineOp(input: EditState, rawOp: TimelineOp, ctx: EditCo
   }
 
   // ---------------------------------------------------------------- picture track (shots tile the timeline)
-  if (op.op === 'shotBounds' || op.op === 'shotSplit' || op.op === 'shotClear' || op.op === 'placeMedia') {
+  if (op.op === 'shotBounds' || op.op === 'shotSplit' || op.op === 'shotClear' || op.op === 'placeMedia' || op.op === 'shotMove' || op.op === 'shotSwap') {
     if (!st.shotPlan) st.shotPlan = emptyShotPlan(tl, ctx.now);
     const plan = st.shotPlan;
     const before = clone(plan.shots);
@@ -408,11 +419,53 @@ export function applyTimelineOp(input: EditState, rawOp: TimelineOp, ctx: EditCo
       if (prev) prev.endFrame = s.startFrame;
       if (next) next.startFrame = s.endFrame;
     } else if (op.op === 'shotClear') {
-      const s = shots.find((x) => x.id === op.shotId);
-      if (!s) throw new EditError('找不到这个镜头');
-      if (s.locked) throw new EditError(`镜头 ${s.id} 已锁定`);
-      Object.assign(s, { visualType: 'speaker', effectId: undefined, customComponent: undefined, layout: 'overlay', params: {}, preview: undefined, status: 'planned', revision: s.revision, assetIds: [] });
+      const ids = op.shotIds?.length ? op.shotIds : op.shotId ? [op.shotId] : [];
+      const list = shots.filter((x) => ids.includes(x.id));
+      if (!list.length) throw new EditError('找不到这个镜头');
+      const lockedOne = list.find((x) => x.locked);
+      if (lockedOne) throw new EditError(`镜头 ${lockedOne.id} 已锁定`);
+      for (const s of list) Object.assign(s, { visualType: 'speaker', effectId: undefined, customComponent: undefined, layout: 'overlay', params: {}, preview: undefined, status: 'planned', revision: s.revision, assetIds: [], notes: '', intentNote: '' });
       shots = mergeSpeakers(shots);
+    } else if (op.op === 'shotMove') {
+      const ids = new Set(op.shotIds);
+      const moving = shots.filter((x) => ids.has(x.id) && !isSpeakerShot(x));
+      if (!moving.length) throw new EditError('选中的镜头里没有可以移动的画面');
+      const lockedOne = moving.find((x) => x.locked);
+      if (lockedOne) throw new EditError(`镜头 ${lockedOne.id} 已锁定，不能移动`);
+      const lo = Math.min(...moving.map((x) => x.startFrame));
+      const hi = Math.max(...moving.map((x) => x.endFrame));
+      const delta = clamp(op.delta, -lo, D - hi);
+      if (!delta) return st;
+      const contents = moving.map((x) => clone(x));
+      // the old places show the speaker again, under new ids (the moved shots keep theirs)
+      shots = shots.map((x) => (ids.has(x.id) && !isSpeakerShot(x) ? speakerShot(`__v${x.id}`, x.startFrame, x.endFrame, x.text) : x));
+      for (const x of shots) if (x.id.startsWith('__v')) x.id = nextShotId(shots.filter((y) => !y.id.startsWith('__v')), contents);
+      shots = mergeSpeakers(shots);
+      for (const c of contents.sort((x, y) => x.startFrame - y.startFrame)) {
+        const a = c.startFrame + delta;
+        const b = c.endFrame + delta;
+        splitShotAt(shots, a, contents);
+        splitShotAt(shots, b, contents);
+        const inside = shots.filter((x) => x.startFrame >= a && x.endFrame <= b);
+        const hit = inside.find((x) => x.locked);
+        if (hit) throw new EditError(`镜头 ${hit.id} 已锁定，不能被盖住`);
+        shots = shots.filter((x) => !inside.includes(x));
+        shots.push({ ...c, startFrame: a, endFrame: b, text: inside.map((x) => x.text).join('') });
+      }
+    } else if (op.op === 'shotSwap') {
+      const A = shots.find((x) => x.id === op.a);
+      const B = shots.find((x) => x.id === op.b);
+      if (!A || !B) throw new EditError('找不到这个镜头');
+      if (A === B) return st;
+      for (const x of [A, B]) {
+        if (x.locked) throw new EditError(`镜头 ${x.id} 已锁定，不能换位置`);
+        if (x.customComponent) throw new EditError(`镜头 ${x.id} 是自定义组件，不能换位置`);
+      }
+      // what is shown moves (shot id and content), the slot keeps its time, words and transitions
+      const slot = (s: Shot) => ({ startFrame: s.startFrame, endFrame: s.endFrame, text: s.text, transitionIn: s.transitionIn, transitionOut: s.transitionOut });
+      const a2 = { ...clone(B), ...slot(A) };
+      const b2 = { ...clone(A), ...slot(B) };
+      shots = mergeSpeakers(shots.map((x) => (x === A ? a2 : x === B ? b2 : x)));
     } else if (op.op === 'placeMedia') {
       const a = clamp(op.startFrame, 0, D - 1);
       const b = clamp(op.endFrame, a + 1, D);

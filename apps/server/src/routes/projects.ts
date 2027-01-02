@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { AssetKindSchema, FILES, RoughcutPlanSchema, STYLE_PRESETS, SubtitleStyleSchema, TranscriptionOptionsSchema, TranscriptSchema } from '@aiclip/core';
+import { AssetKindSchema, BrollPrefsSchema, FILES, RoughcutPlanSchema, STYLE_PRESETS, SubtitleStyleSchema, TranscriptionOptionsSchema, TranscriptSchema } from '@aiclip/core';
 import { nowIso, readJsonIf, writeJsonVersioned } from '../fsutil';
 import { ProjectService, type ProjectHandle } from '../projects';
 import { loadMusic } from '../workflows/music';
@@ -30,6 +30,7 @@ const PatchSchema = z.object({
   budgetLimit: z.number().nonnegative().optional(),
   subtitleStyle: SubtitleStyleSchema.optional(),
   transcription: TranscriptionOptionsSchema.optional(),
+  brollPrefs: BrollPrefsSchema.optional(),
 });
 
 /** Where an asset is still used (timeline, shots, music); empty when it can go. */

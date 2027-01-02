@@ -1,8 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { AudioPlanSchema, CaptionsFileSchema, FILES, INTENTS, ShotSchema, type Shot } from '@aiclip/core';
-import { readJsonIf, writeJsonVersioned } from '../fsutil';
+import { AudioPlanSchema, BrollPrefsSchema, CaptionsFileSchema, FILES, INTENTS, isAutoBroll, ShotSchema, type Shot } from '@aiclip/core';
+import { nowIso, readJsonIf, writeJsonVersioned } from '../fsutil';
+import { sentencesUnder } from '../workflows/footage';
 import { ensureBuiltinEffects } from '../workflows/library';
 import { loadMusic } from '../workflows/music';
 import { paramsZod, savePlan, shotProps } from '../workflows/motion';
@@ -79,8 +80,38 @@ export async function directorRoutes(app: FastifyInstance, s: Services) {
   /** 按口播自动配画面: mode all = every sentence (voice-over without picture), relevant = where content fits */
   app.post('/api/projects/:id/broll/match', async (req) => {
     const h = s.projects.get((req.params as { id: string }).id);
-    const body = z.object({ mode: z.enum(['auto', 'all', 'relevant']).default('auto'), replace: z.boolean().default(true) }).parse(req.body ?? {});
+    const body = z
+      .object({
+        mode: z.enum(['auto', 'all', 'relevant']).default('auto'),
+        replace: z.boolean().default(true),
+        /** look at a frame of every pick with the vision model (real providers only) */
+        verify: z.boolean().default(true),
+        /** only redo this part of the timeline */
+        range: z.object({ startFrame: z.number().int().nonnegative(), endFrame: z.number().int().positive() }).optional(),
+      })
+      .parse(req.body ?? {});
     return { job: s.queue.enqueue(jobProject(s, h), 'broll_match', body) };
+  });
+
+  /** 这里不要这段画面: remember the piece as turned down for the sentences it sits under, and (auto shots) match that part again */
+  app.post('/api/projects/:id/broll/reject', async (req) => {
+    const h = s.projects.get((req.params as { id: string }).id);
+    const { shotId, rematch } = z.object({ shotId: z.string().min(1), rematch: z.boolean().default(true) }).parse(req.body ?? {});
+    const shot = loadShotPlan(h)?.shots.find((x) => x.id === shotId);
+    if (!shot) throw Object.assign(new Error('找不到这个镜头'), { statusCode: 404 });
+    const media = shot.params.media;
+    if (typeof media !== 'string') throw conflict('这个镜头没有画面素材');
+    const fps = readTimeline(h)?.fps ?? s.projects.read(h).fps;
+    const start = Math.max(0, Number(shot.params.mediaStart ?? 0) || 0);
+    const end = Math.round((start + (shot.endFrame - shot.startFrame) / fps) * 100) / 100;
+    const texts = sentencesUnder(h, shot.startFrame, shot.endFrame);
+    const project = s.projects.update(h, (p) => {
+      const prefs = BrollPrefsSchema.parse(p.brollPrefs ?? {});
+      prefs.rejects = [...prefs.rejects, ...(texts.length ? texts : ['']).map((text) => ({ assetId: media, start, end, text: text.slice(0, 400), at: nowIso() }))].slice(-300);
+      p.brollPrefs = prefs;
+    });
+    const job = rematch && isAutoBroll(shot) ? s.queue.enqueue(jobProject(s, h), 'broll_match', { mode: 'auto', replace: true, verify: true, range: { startFrame: shot.startFrame, endFrame: shot.endFrame } }) : null;
+    return { project, job };
   });
 
   app.post('/api/projects/:id/storyboard/:action', async (req) => {

@@ -146,6 +146,55 @@ describe('timeline editing', () => {
     expect(s.captions[2]).toMatchObject({ text: '补一句', startFrame: 250, endFrame: 280 });
   });
 
+  it('moves several dialogue clips at once, keeping their order', () => {
+    const s = applyTimelineOp(state(), { op: 'move', clipIds: ['c0', 'c1'], toIndex: 1 }, ctx);
+    expect(clipsOf(s).map((c) => c[0])).toEqual([400, 0, 200]);
+    expect(s.captions.map((c) => c.text)).toEqual(['第三句', '第一句', '第二句']);
+  });
+
+  it('clears several shots in one edit', () => {
+    let s = applyTimelineOp(state(), { op: 'placeMedia', assetId: 'M', startFrame: 0, endFrame: 100 }, ctx);
+    s = applyTimelineOp(s, { op: 'shotClear', shotIds: s.shotPlan!.shots.filter((x) => x.visualType !== 'speaker').map((x) => x.id) }, ctx);
+    expect(s.shotPlan!.shots.every((x) => x.visualType === 'speaker')).toBe(true);
+    expect(s.shotPlan!.shots.length).toBe(1);
+  });
+
+  it('swaps what two shots show; the slots keep their time and words', () => {
+    let s = applyTimelineOp(state(), { op: 'placeMedia', assetId: 'M', startFrame: 200, endFrame: 300, params: { mediaStart: 7 } }, ctx);
+    const broll = s.shotPlan!.shots.find((x) => x.startFrame === 200)!;
+    s = applyTimelineOp(s, { op: 'shotSwap', a: 'S02', b: broll.id }, ctx);
+    const at = (f: number) => s.shotPlan!.shots.find((x) => x.startFrame <= f && x.endFrame > f)!;
+    expect(at(150)).toMatchObject({ id: broll.id, startFrame: 100, endFrame: 200, text: '第二句', params: { media: 'M', mediaStart: 7 } });
+    expect(at(250)).toMatchObject({ id: 'S02', effectId: 'art-title', startFrame: 200, endFrame: 300 });
+    expect(at(250).status).toBe('preview'); // same length
+  });
+
+  it('slides selected shots by a delta; the old place goes back to the speaker, the new one is covered', () => {
+    let s = applyTimelineOp(state(), { op: 'placeMedia', assetId: 'M', startFrame: 0, endFrame: 50 }, ctx);
+    const b = s.shotPlan!.shots.find((x) => x.visualType === 'broll')!;
+    s = applyTimelineOp(s, { op: 'shotMove', shotIds: [b.id, 'S02'], delta: 60 }, ctx);
+    const sh = s.shotPlan!.shots;
+    expect(sh.map((x) => [x.startFrame, x.endFrame, x.visualType])).toEqual([
+      [0, 60, 'speaker'],
+      [60, 110, 'broll'],
+      [110, 160, 'speaker'],
+      [160, 260, 'motion'],
+      [260, 300, 'speaker'],
+    ]);
+    expect(new Set(sh.map((x) => x.id)).size).toBe(sh.length);
+    expect(sh.find((x) => x.visualType === 'motion')!.id).toBe('S02');
+    // clamped at the end of the timeline
+    const far = applyTimelineOp(s, { op: 'shotMove', shotIds: ['S02'], delta: 500 }, ctx);
+    expect(far.shotPlan!.shots.find((x) => x.id === 'S02')).toMatchObject({ startFrame: 200, endFrame: 300 });
+  });
+
+  it('a locked shot cannot be moved or swapped', () => {
+    const st0 = state();
+    st0.shotPlan!.shots[1].locked = true;
+    expect(() => applyTimelineOp(st0, { op: 'shotMove', shotIds: ['S02'], delta: 10 }, ctx)).toThrow(/锁定/);
+    expect(() => applyTimelineOp(st0, { op: 'shotSwap', a: 'S02', b: 'S01' }, ctx)).toThrow(/锁定/);
+  });
+
   it('does not modify its input', () => {
     const st = state();
     const copy = JSON.stringify(st);

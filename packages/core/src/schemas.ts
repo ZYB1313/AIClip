@@ -46,6 +46,33 @@ export const TranscriptionOptionsSchema = z.object({
 });
 export type TranscriptionOptions = z.infer<typeof TranscriptionOptionsSchema>;
 
+// ---------------------------------------------------------------- auto B-roll preferences (按口播自动配画面)
+/** a piece of footage the user turned down for a sentence ("这里不要这段画面"); seconds into the footage */
+export const BrollRejectSchema = z.object({
+  assetId: z.string().min(1),
+  start: z.number().nonnegative(),
+  end: z.number().nonnegative(),
+  /** the voice-over text it was shown under */
+  text: z.string().max(400).default(''),
+  at: z.string().default(''),
+});
+export type BrollReject = z.infer<typeof BrollRejectSchema>;
+
+/** What the editor should and should not show: free text for the model, per-asset choices, and rejected pieces. */
+export const BrollPrefsSchema = z.object({
+  /** 想要的画面: one wish per line, e.g. "讲到数据时用录屏" */
+  want: z.string().max(2000).default(''),
+  /** 不要的画面: one per line, e.g. "不要出现人脸" */
+  avoid: z.string().max(2000).default(''),
+  preferAssetIds: z.array(z.string()).max(500).default([]),
+  /** never used by auto B-roll (still usable by hand) */
+  avoidAssetIds: z.array(z.string()).max(500).default([]),
+  rejects: z.array(BrollRejectSchema).max(300).default([]),
+  /** picks below this confidence are left to the user (relevant mode) or flagged 待人工 (every-sentence mode) */
+  minConfidence: z.number().min(0).max(1).default(0.35),
+});
+export type BrollPrefs = z.infer<typeof BrollPrefsSchema>;
+
 // ---------------------------------------------------------------- project.json
 export const ProjectStageSchema = z.enum([
   'draft',
@@ -86,6 +113,7 @@ export const ProjectSchema = z.object({
   /** burned-in subtitle look (字幕 step); sizes are in ASS units of a 288-line script (libass default for SRT) */
   subtitleStyle: SubtitleStyleSchema.default(() => SubtitleStyleSchema.parse({})),
   transcription: TranscriptionOptionsSchema.default(() => TranscriptionOptionsSchema.parse({})),
+  brollPrefs: BrollPrefsSchema.default(() => BrollPrefsSchema.parse({})),
   createdAt: isoDate,
   updatedAt: isoDate,
 });
@@ -115,7 +143,9 @@ export const FootageAnalysisSchema = z.object({
   summary: z.string().default(''),
   tags: z.array(z.string()).default([]),
   /** what is on screen around a time (seconds into the clip) */
-  moments: z.array(z.object({ t: z.number().nonnegative(), text: z.string() })).default([]),
+  moments: z.array(z.object({ t: z.number().nonnegative(), text: z.string(), /** 模糊 / 黑屏 / 转场… (avoid showing) */ flaw: z.string().optional() })).default([]),
+  /** how densely the clip was looked at: 1 = a few frames (≤ v0.4), 2 = every ~2.5 s with flaws */
+  detail: z.number().int().default(1),
   analyzedAt: isoDate,
 });
 export type FootageAnalysis = z.infer<typeof FootageAnalysisSchema>;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { formatTimecode, type Asset, type AudioPlan, type Caption, type Clip, type EffectManifest, type ShotPlan, type Timeline, type TimelineOp } from '@aiclip/core';
+import { formatTimecode, needsHand, type Asset, type AudioPlan, type Caption, type Clip, type EffectManifest, type ShotPlan, type Timeline, type TimelineOp } from '@aiclip/core';
 import { fileUrl } from '../../api';
 import { zh } from '../../i18n/zh';
 import { Waveform } from '../Waveform';
@@ -13,13 +13,25 @@ export interface TlState {
   audioPlan: AudioPlan | null;
   history: { undo: number; redo: number };
 }
-export type Sel = { track: 'v1' | 'v2' | 'sub' | 'bgm'; id: string } | null;
+/** `id` is the anchor (last plain click); `ids` the whole multi-selection on that track when there is one */
+export type Sel = { track: 'v1' | 'v2' | 'sub' | 'bgm'; id: string; ids?: string[] } | null;
+export const selIds = (s: Sel) => (s ? (s.ids?.length ? s.ids : [s.id]) : []);
+/** drag payload from the media bin / source monitor: `in`/`out` seconds pick a piece of the clip */
 export const ASSET_MIME = 'application/x-aiclip-asset';
+export interface AssetDrag {
+  id: string;
+  duration: number;
+  still: boolean;
+  in?: number;
+  out?: number;
+  screen?: boolean;
+}
 
 type Drag =
   | { kind: 'scrub' }
   | { kind: 'v1-trim'; clip: Clip; edge: 'in' | 'out'; x0: number; d: number }
-  | { kind: 'v1-move'; clip: Clip; x0: number; f: number; moved: boolean }
+  | { kind: 'v1-move'; clip: Clip; ids: string[]; x0: number; f: number; moved: boolean }
+  | { kind: 'v2-move'; id: string; ids: string[]; lo: number; hi: number; x0: number; d: number; moved: boolean; target: string | null; alt: boolean }
   | { kind: 'shot-edge'; id: string; edge: 'start' | 'end'; orig: number; f: number; x0: number }
   | { kind: 'cap-edge'; id: string; edge: 'start' | 'end'; orig: number; f: number; x0: number }
   | { kind: 'cap-move'; id: string; a: number; b: number; d: number; x0: number; moved: boolean }
@@ -29,6 +41,8 @@ type Drag =
 const HEAD = 76; // track header column
 const ROW = { ruler: 22, v2: 46, v1: 50, a1: 34, a2: 30, s1: 30 } as const;
 const STEPS = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
+
+const isSpeaker = (s: { visualType: string; effectId?: string; customComponent?: string }) => s.visualType === 'speaker' && !s.effectId && !s.customComponent;
 
 const SHOT_COLOR: Record<string, string> = { motion: '#3b5b7a', chart: '#3b5b7a', broll: '#3f6b55', screenshot: '#3f6b55', 'ai-visual': '#6a4f7a' };
 
@@ -132,6 +146,16 @@ export function TimelineEditor(props: {
           }
           case 'v1-move':
             return { ...d, f, moved: d.moved || Math.abs(e.clientX - d.x0) > 4 };
+          case 'v2-move': {
+            const raw = Math.round((e.clientX - d.x0) / ppf);
+            let dd = snapTo(d.lo + raw, d.lo) - d.lo;
+            if (dd === raw) dd = snapTo(d.hi + raw, d.hi) - d.hi;
+            dd = Math.max(-d.lo, Math.min(D - d.hi, dd));
+            const alt = e.altKey;
+            const under = shots.find((x) => f >= x.startFrame && f < x.endFrame);
+            const target = !alt && d.ids.length === 1 && under && !d.ids.includes(under.id) && !isSpeaker(under) && !under.customComponent && !under.locked ? under.id : null;
+            return { ...d, d: dd, alt, target, moved: d.moved || Math.abs(e.clientX - d.x0) > 4 };
+          }
           case 'shot-edge':
           case 'cap-edge':
           case 'bgm-edge':
@@ -156,9 +180,16 @@ export function TimelineEditor(props: {
         const src = d.edge === 'in' ? d.clip.srcInFrame + d.d : d.clip.srcOutFrame + d.d;
         void onOp({ op: 'trim', clipId: d.clip.id, edge: d.edge, srcFrame: src });
       } else if (d.kind === 'v1-move' && d.moved) {
-        const rest = clips.filter((c) => c.id !== d.clip.id);
+        suppressClick.current = Date.now() + 250;
+        const rest = clips.filter((c) => !d.ids.includes(c.id));
         const idx = rest.filter((c) => (c.tlStartFrame + c.tlEndFrame) / 2 < d.f).length;
-        if (idx !== clips.findIndex((c) => c.id === d.clip.id)) void onOp({ op: 'move', clipId: d.clip.id, toIndex: idx });
+        const now = clips.map((c) => c.id).join();
+        const next = [...rest.slice(0, idx), ...clips.filter((c) => d.ids.includes(c.id)), ...rest.slice(idx)].map((c) => c.id).join();
+        if (now !== next) void onOp(d.ids.length > 1 ? { op: 'move', clipIds: d.ids, toIndex: idx } : { op: 'move', clipId: d.ids[0], toIndex: idx });
+      } else if (d.kind === 'v2-move' && d.moved) {
+        suppressClick.current = Date.now() + 250;
+        if (d.target) void onOp({ op: 'shotSwap', a: d.id, b: d.target });
+        else if (d.d) void onOp({ op: 'shotMove', shotIds: d.ids, delta: d.d });
       } else if (d.kind === 'shot-edge' && d.f !== d.orig) {
         const s = shots.find((x) => x.id === d.id)!;
         void onOp({ op: 'shotBounds', shotId: d.id, startFrame: d.edge === 'start' ? d.f : s.startFrame, endFrame: d.edge === 'end' ? d.f : s.endFrame });
@@ -186,6 +217,26 @@ export function TimelineEditor(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drag?.kind, drag && 'clip' in drag ? drag.clip.id : drag && 'id' in drag ? drag.id : null, ppf]);
 
+  // ---- selection: plain click selects one, Ctrl toggles, Shift selects the range from the anchor
+  // the click that ends a drag is not a selection (it may not fire at all when the drag ends on another clip)
+  const suppressClick = useRef(0);
+  const orderOf = (track: NonNullable<Sel>['track']) =>
+    track === 'v1' ? clips.map((c) => c.id) : track === 'v2' ? shots.filter((x) => !isSpeaker(x)).map((x) => x.id) : track === 'sub' ? caps.map((c) => c.id) : cues.map((c) => c.id);
+  const pick = (track: NonNullable<Sel>['track'], id: string, e: React.MouseEvent) => {
+    if (Date.now() < suppressClick.current) return;
+    const cur = sel?.track === track ? selIds(sel) : [];
+    if ((e.ctrlKey || e.metaKey) && sel?.track === track) {
+      const ids = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+      onSelect(ids.length ? { track, id: cur.includes(id) ? ids[ids.length - 1] : id, ids } : null);
+    } else if (e.shiftKey && sel?.track === track) {
+      const order = orderOf(track).includes(id) ? orderOf(track) : [...orderOf(track), id];
+      const a = order.indexOf(sel.id);
+      const b = order.indexOf(id);
+      const ids = a < 0 ? [id] : order.slice(Math.min(a, b), Math.max(a, b) + 1);
+      onSelect({ track, id: sel.id, ids });
+    } else onSelect({ track, id });
+  };
+
   // ---- keyboard (Premiere-style)
   const selRef = useRef(sel);
   selRef.current = sel;
@@ -201,6 +252,11 @@ export function TimelineEditor(props: {
       } else if ((e.ctrlKey || e.metaKey) && k === 'y') {
         e.preventDefault();
         props.onRedo();
+      } else if ((e.ctrlKey || e.metaKey) && k === 'a') {
+        e.preventDefault();
+        const track = s?.track ?? 'v2';
+        const ids = orderOf(track);
+        if (ids.length) onSelect({ track, id: ids[0], ids });
       } else if ((e.ctrlKey || e.metaKey) && k === 'k') {
         e.preventDefault();
         splitAtPlayhead();
@@ -212,7 +268,8 @@ export function TimelineEditor(props: {
         e.preventDefault();
         const step = e.shiftKey ? fps : 1;
         props.onSeek(Math.max(0, Math.min(D - 1, frame + (k === 'arrowleft' ? -step : step))));
-      } else if (k === 'home') props.onSeek(0);
+      } else if (k === 'escape') onSelect(null);
+      else if (k === 'home') props.onSeek(0);
       else if (k === 'end') props.onSeek(D - 1);
       else if (k === 'v') setTool('select');
       else if (k === 'c') setTool('razor');
@@ -221,7 +278,7 @@ export function TimelineEditor(props: {
       else if (k === '-') setZoom((z) => Math.max(1, z / 1.4));
       else if ((k === 'delete' || k === 'backspace') && s) {
         e.preventDefault();
-        deleteSel(s);
+        void deleteSel(s);
       }
     };
     window.addEventListener('keydown', key);
@@ -236,11 +293,14 @@ export function TimelineEditor(props: {
       if (c) void onOp({ op: 'captionSplit', id: c.id, frame });
     } else void onOp({ op: 'split', frame });
   };
-  const deleteSel = (s: NonNullable<Sel>) => {
-    if (s.track === 'v1') void onOp({ op: 'delete', clipIds: [s.id] });
-    else if (s.track === 'v2') void onOp({ op: 'shotClear', shotId: s.id });
-    else if (s.track === 'sub') void onOp({ op: 'captionDelete', id: s.id });
+  const deleteSel = async (s: NonNullable<Sel>) => {
+    const ids = selIds(s);
     onSelect(null);
+    if (s.track === 'v1') await onOp({ op: 'delete', clipIds: ids });
+    else if (s.track === 'v2') {
+      const media = ids.filter((id) => shots.some((x) => x.id === id && !isSpeaker(x)));
+      if (media.length) await onOp({ op: 'shotClear', shotIds: media });
+    } else if (s.track === 'sub') for (const id of ids) await onOp({ op: 'captionDelete', id });
   };
 
   // ---- ruler ticks
@@ -289,17 +349,19 @@ export function TimelineEditor(props: {
     return [a, b];
   };
 
+  const voiceOnly = clips.length > 0 && clips.every((c) => assetOf(c.assetId)?.probe.hasVideo === false);
   const guide = drag?.kind === 'v1-trim' ? (drag.edge === 'in' ? drag.clip.tlStartFrame : drag.clip.tlEndFrame) + drag.d : null;
   const insertAt = (() => {
     if (drag?.kind !== 'v1-move' || !drag.moved) return null;
-    const rest = clips.filter((c) => c.id !== drag.clip.id);
+    const rest = clips.filter((c) => !drag.ids.includes(c.id));
     const idx = rest.filter((c) => (c.tlStartFrame + c.tlEndFrame) / 2 < drag.f).length;
     // position of that boundary in the current layout
     const before = rest[idx - 1];
     return before ? (clips.find((c) => c.id === before.id)?.tlEndFrame ?? 0) : idx === 0 ? 0 : D;
   })();
 
-  const selCls = (track: string, id: string) => (sel?.track === track && sel.id === id ? 'ring-2 ring-accent z-[5]' : '');
+  const selCls = (track: string, id: string) => (sel?.track === track && selIds(sel).includes(id) ? 'ring-2 ring-accent z-[5]' : '');
+  const v2Moving = drag?.kind === 'v2-move' && drag.moved ? drag : null;
   const totalW = X(D) + 40;
 
   return (
@@ -315,9 +377,11 @@ export function TimelineEditor(props: {
         <button className="btn btn-sm" disabled={props.busy} onClick={splitAtPlayhead}>
           {t.split}
         </button>
-        <button className="btn btn-sm" disabled={!sel || props.busy} onClick={() => sel && deleteSel(sel)}>
+        <button className="btn btn-sm" disabled={!sel || props.busy} onClick={() => sel && void deleteSel(sel)}>
           {t.del}
         </button>
+        {selIds(sel).length > 1 && <span className="chip text-accent">{t.selected(selIds(sel).length)}</span>}
+        {v2Moving && <span className="chip text-ok">{v2Moving.target ? t.swapHint : t.moveHint(`${v2Moving.d >= 0 ? '+' : ''}${(v2Moving.d / fps).toFixed(2)}s`)}</span>}
         <button className="btn btn-sm" disabled={!st.history.undo || props.busy} onClick={props.onUndo} title={t.undo}>
           ↶ {st.history.undo || ''}
         </button>
@@ -387,26 +451,37 @@ export function TimelineEditor(props: {
                 const raw = e.dataTransfer.getData(ASSET_MIME);
                 if (!raw) return;
                 e.preventDefault();
-                const a = JSON.parse(raw) as { id: string; duration: number; still: boolean };
-                const f = frameAt(e.clientX);
-                const len = Math.round((a.still || !a.duration ? 3 : Math.min(a.duration, 5)) * fps);
-                void onOp({ op: 'placeMedia', assetId: a.id, startFrame: f, endFrame: Math.min(D, f + len) });
+                const a = JSON.parse(raw) as AssetDrag;
+                const f = snapTo(frameAt(e.clientX));
+                const from = a.still ? 0 : (a.in ?? 0);
+                const sec = a.still || !a.duration ? 3 : a.out !== undefined ? a.out - from : Math.min(a.duration - from, 5);
+                const len = Math.max(1, Math.round(sec * fps));
+                void onOp({ op: 'placeMedia', assetId: a.id, startFrame: f, endFrame: Math.min(D, f + len), params: a.still ? {} : { mediaStart: Math.round(from * 100) / 100, move: 'none', ...(a.screen ? { fit: 'contain' } : {}) } });
               }}
             >
               {!shots.length && <div className="absolute inset-0 grid place-items-center text-[10px] text-faint pointer-events-none">{t.dropHint}</div>}
               {shots.map((s, i) => {
                 const [a, b] = shotPos(s, i);
-                const speaker = s.visualType === 'speaker' && !s.effectId && !s.customComponent;
+                const speaker = isSpeaker(s);
+                const hand = needsHand(s);
+                const moving = v2Moving && !v2Moving.target && v2Moving.ids.includes(s.id);
                 return (
                   <div
                     key={s.id}
-                    className={`absolute top-1 bottom-1 overflow-hidden text-[10px] leading-tight px-1.5 py-0.5 ${speaker ? 'border border-dashed border-line2 text-faint' : 'text-ink border border-black/40'} ${selCls('v2', s.id)} ${tool === 'razor' ? 'cursor-crosshair' : 'cursor-pointer'}`}
+                    className={`absolute top-1 bottom-1 overflow-hidden text-[10px] leading-tight px-1.5 py-0.5 ${speaker ? `border border-dashed ${voiceOnly ? 'border-warn/60 text-warn/80' : 'border-line2 text-faint'}` : 'text-ink border border-black/40'} ${hand ? '!border-warn !border-2' : ''} ${selCls('v2', s.id)} ${v2Moving?.target === s.id ? 'ring-2 ring-ok z-[6]' : ''} ${moving ? 'opacity-30' : ''} ${tool === 'razor' ? 'cursor-crosshair' : speaker ? 'cursor-pointer' : 'cursor-grab'}`}
                     style={{ left: X(a), width: Math.max(2, X(b - a)), background: speaker ? 'transparent' : (SHOT_COLOR[s.visualType] ?? '#3b5b7a') }}
+                    onPointerDown={(e) => {
+                      if (tool === 'razor' || e.button !== 0 || speaker || s.locked) return;
+                      const inSel = sel?.track === 'v2' && selIds(sel).includes(s.id);
+                      const ids = inSel ? selIds(sel).filter((id) => shots.some((x) => x.id === id && !isSpeaker(x))) : [s.id];
+                      const group = shots.filter((x) => ids.includes(x.id));
+                      setDrag({ kind: 'v2-move', id: s.id, ids, lo: Math.min(...group.map((x) => x.startFrame)), hi: Math.max(...group.map((x) => x.endFrame)), x0: e.clientX, d: 0, moved: false, target: null, alt: e.altKey });
+                    }}
                     onClick={(e) => {
                       if (razorOr(e, (f) => void onOp({ op: 'shotSplit', frame: f }))) return;
-                      onSelect({ track: 'v2', id: s.id });
+                      pick('v2', s.id, e);
                     }}
-                    title={`${s.id} · ${s.text}`}
+                    title={`${s.id} · ${s.text}${s.intentNote ? `\n${s.intentNote}` : ''}`}
                   >
                     {i > 0 && edgeHandle((e) => setDrag({ kind: 'shot-edge', id: s.id, edge: 'start', orig: s.startFrame, f: s.startFrame, x0: e.clientX }), 'l')}
                     {i < shots.length - 1 && edgeHandle((e) => setDrag({ kind: 'shot-edge', id: s.id, edge: 'end', orig: s.endFrame, f: s.endFrame, x0: e.clientX }), 'r')}
@@ -415,7 +490,8 @@ export function TimelineEditor(props: {
                     ) : null}
                     <div className="relative truncate">
                       {s.locked ? '🔒 ' : ''}
-                      {speaker ? t.speaker : s.customComponent ? '自定义组件' : effectName(s.effectId)}
+                      {hand ? <span className="text-warn">⚠ {t.needsHand} · </span> : null}
+                      {speaker ? (voiceOnly ? `⚠ ${t.gap}` : t.speaker) : s.customComponent ? '自定义组件' : typeof s.params.media === 'string' ? (assetOf(s.params.media)?.originalName ?? effectName(s.effectId)) : effectName(s.effectId)}
                     </div>
                     <div className="relative truncate text-mute">
                       {s.id}
@@ -426,13 +502,18 @@ export function TimelineEditor(props: {
                   </div>
                 );
               })}
+              {v2Moving &&
+                !v2Moving.target &&
+                shots
+                  .filter((x) => v2Moving.ids.includes(x.id))
+                  .map((x) => <div key={`g${x.id}`} className="absolute top-1 bottom-1 border-2 border-dashed border-accent bg-accent/20 pointer-events-none z-20" style={{ left: X(x.startFrame + v2Moving.d), width: Math.max(2, X(x.endFrame - x.startFrame)) }} />)}
             </div>
 
             {/* V1: dialogue clips */}
             <div className="relative border-t border-line" style={{ height: ROW.v1 }}>
               {clips.map((c, i) => {
                 const a = assetOf(c.assetId);
-                const moving = drag?.kind === 'v1-move' && drag.moved && drag.clip.id === c.id;
+                const moving = drag?.kind === 'v1-move' && drag.moved && drag.ids.includes(c.id);
                 return (
                   <div
                     key={c.id}
@@ -440,11 +521,12 @@ export function TimelineEditor(props: {
                     style={{ left: X(c.tlStartFrame), width: Math.max(2, X(c.tlEndFrame - c.tlStartFrame)) }}
                     onPointerDown={(e) => {
                       if (tool === 'razor' || e.button !== 0) return;
-                      setDrag({ kind: 'v1-move', clip: c, x0: e.clientX, f: frameAt(e.clientX), moved: false });
+                      const ids = sel?.track === 'v1' && selIds(sel).includes(c.id) ? selIds(sel) : [c.id];
+                      setDrag({ kind: 'v1-move', clip: c, ids, x0: e.clientX, f: frameAt(e.clientX), moved: false });
                     }}
                     onClick={(e) => {
                       if (razorOr(e, (f) => void onOp({ op: 'split', frame: f }))) return;
-                      onSelect({ track: 'v1', id: c.id });
+                      pick('v1', c.id, e);
                     }}
                     onDoubleClick={() => props.onSeek(c.tlStartFrame)}
                     title={`${a?.originalName ?? ''}  ${formatTimecode(c.srcInFrame / fps)}–${formatTimecode(c.srcOutFrame / fps)}`}
@@ -484,7 +566,7 @@ export function TimelineEditor(props: {
                     className={`absolute top-0.5 bottom-0.5 bg-[#2a2f3d] border border-black/40 overflow-hidden cursor-grab ${selCls('bgm', cue.id)}`}
                     style={{ left: X(a), width: Math.max(2, X(b - a)) }}
                     onPointerDown={(e) => e.button === 0 && tool === 'select' && setDrag({ kind: 'bgm-move', id: cue.id, a: cue.tlStartFrame, d: 0, x0: e.clientX, moved: false })}
-                    onClick={() => onSelect({ track: 'bgm', id: cue.id })}
+                    onClick={(e) => pick('bgm', cue.id, e)}
                     title={`${asset?.originalName ?? ''} ${cue.gainDb} dB`}
                   >
                     {edgeHandle((e) => setDrag({ kind: 'bgm-edge', id: cue.id, edge: 'start', orig: cue.tlStartFrame, f: cue.tlStartFrame, x0: e.clientX }), 'l')}
@@ -508,7 +590,7 @@ export function TimelineEditor(props: {
                     onPointerDown={(e) => e.button === 0 && tool === 'select' && setDrag({ kind: 'cap-move', id: c.id, a: c.startFrame, b: c.endFrame, d: 0, x0: e.clientX, moved: false })}
                     onClick={(e) => {
                       if (razorOr(e, (f) => void onOp({ op: 'captionSplit', id: c.id, frame: f }))) return;
-                      onSelect({ track: 'sub', id: c.id });
+                      pick('sub', c.id, e);
                     }}
                     onDoubleClick={() => props.onSeek(c.startFrame)}
                     title={c.text}

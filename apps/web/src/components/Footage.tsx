@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import type { Asset, JobRecord } from '@aiclip/core';
+import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { BrollPrefsSchema, type Asset, type BrollPrefs, type JobRecord } from '@aiclip/core';
 import { api, isActive, latestJob } from '../api';
 import { zh } from '../i18n/zh';
 import { useUi } from '../store';
@@ -40,18 +41,36 @@ export function AnalysisButton({ projectId, assets, jobs }: { projectId: string;
   );
 }
 
-/** 按口播自动配画面 */
-export function AutoBroll({ projectId, jobs, disabled }: { projectId: string; jobs?: JobRecord[]; disabled?: boolean }) {
+/** 按口播自动配画面, with the user's taste: what to show, what never to show, pieces turned down */
+export function AutoBroll({ projectId, jobs, disabled, prefs }: { projectId: string; jobs?: JobRecord[]; disabled?: boolean; prefs?: BrollPrefs }) {
   const notify = useUi((s) => s.notify);
+  const qc = useQueryClient();
   const [mode, setMode] = useState<'auto' | 'all' | 'relevant'>('auto');
+  const [verify, setVerify] = useState(true);
+  const base = BrollPrefsSchema.parse(prefs ?? {});
+  const [draft, setDraft] = useState<BrollPrefs>(base);
+  useEffect(() => setDraft(BrollPrefsSchema.parse(prefs ?? {})), [JSON.stringify(prefs)]);
+  const dirty = draft.want !== base.want || draft.avoid !== base.avoid || draft.minConfidence !== base.minConfidence;
+  const save = async (next: BrollPrefs, msg = t.prefsSaved) => {
+    try {
+      await api('PATCH', `/api/projects/${projectId}`, { brollPrefs: next });
+      await qc.invalidateQueries({ queryKey: ['project', projectId] });
+      notify(msg);
+    } catch (e) {
+      notify((e as Error).message, 'error');
+    }
+  };
   const job = latestJob(jobs, 'broll_match');
   return (
     <div className="panel bg-panel2 p-2.5 space-y-2">
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 flex-wrap">
         <button
           className="btn btn-sm btn-accent"
           disabled={disabled || isActive(job)}
-          onClick={() => void api('POST', `/api/projects/${projectId}/broll/match`, { mode }).catch((e: Error) => notify(e.message, 'error'))}
+          onClick={async () => {
+            if (dirty) await save(draft);
+            void api('POST', `/api/projects/${projectId}/broll/match`, { mode, verify }).catch((e: Error) => notify(e.message, 'error'));
+          }}
         >
           ⚡ {t.autoBroll}
         </button>
@@ -62,10 +81,77 @@ export function AutoBroll({ projectId, jobs, disabled }: { projectId: string; jo
             </option>
           ))}
         </select>
+        <label className="flex items-center gap-1 text-[10px] text-mute" title={t.verify}>
+          <input type="checkbox" checked={verify} onChange={(e) => setVerify(e.target.checked)} />
+          看图核对
+        </label>
       </div>
       <div className="text-[10px] text-faint leading-relaxed">{t.autoBrollHint}</div>
+      <details open={Boolean(base.want || base.avoid)}>
+        <summary className="text-[11px] text-mute cursor-pointer">{t.prefs}</summary>
+        <div className="mt-2 space-y-2">
+          <label className="block">
+            <span className="label">{t.prefsWant}</span>
+            <textarea className="textarea h-16 text-[12px]" placeholder={t.prefsWantPh} value={draft.want} onChange={(e) => setDraft({ ...draft, want: e.target.value })} />
+          </label>
+          <label className="block">
+            <span className="label">{t.prefsAvoid}</span>
+            <textarea className="textarea h-16 text-[12px]" placeholder={t.prefsAvoidPh} value={draft.avoid} onChange={(e) => setDraft({ ...draft, avoid: e.target.value })} />
+          </label>
+          <div className="flex items-center gap-2 text-[11px]">
+            <span className="text-mute">{t.prefsMin}</span>
+            <input type="range" min={0} max={0.9} step={0.05} value={draft.minConfidence} onChange={(e) => setDraft({ ...draft, minConfidence: Number(e.target.value) })} className="w-24 accent-[var(--color-accent)]" />
+            <span className="tc">{Math.round(draft.minConfidence * 100)}%</span>
+            <span className="flex-1" />
+            <button className="btn btn-sm btn-primary" disabled={!dirty} onClick={() => void save(draft)}>
+              {zh.common.save}
+            </button>
+          </div>
+          {base.rejects.length > 0 && (
+            <div className="flex items-center gap-2 text-[10px] text-mute">
+              <span title={base.rejects.map((r) => `「${r.text.slice(0, 24)}」 ✕ ${r.start}–${r.end}s`).join('\n')}>{t.prefsRejects(base.rejects.length)}</span>
+              <button className="hover:text-danger" onClick={() => void save({ ...base, rejects: [] }, t.prefsClear)}>
+                {t.prefsClear}
+              </button>
+            </div>
+          )}
+        </div>
+      </details>
       <JobLine job={latestJob(jobs, 'footage_analyze')} />
       <JobLine job={job} />
     </div>
+  );
+}
+
+/** 优先用 / 不用 toggles for one clip (auto B-roll only; placing by hand still works) */
+export function AssetPrefToggles({ projectId, assetId, prefs }: { projectId: string; assetId: string; prefs?: BrollPrefs }) {
+  const qc = useQueryClient();
+  const notify = useUi((s) => s.notify);
+  const p = BrollPrefsSchema.parse(prefs ?? {});
+  const prefer = p.preferAssetIds.includes(assetId);
+  const avoid = p.avoidAssetIds.includes(assetId);
+  const set = async (kind: 'prefer' | 'avoid') => {
+    const on = kind === 'prefer' ? !prefer : !avoid;
+    const next = {
+      ...p,
+      preferAssetIds: kind === 'prefer' ? (on ? [...p.preferAssetIds, assetId] : p.preferAssetIds.filter((x) => x !== assetId)) : p.preferAssetIds.filter((x) => x !== assetId || !on),
+      avoidAssetIds: kind === 'avoid' ? (on ? [...p.avoidAssetIds, assetId] : p.avoidAssetIds.filter((x) => x !== assetId)) : p.avoidAssetIds.filter((x) => x !== assetId || !on),
+    };
+    try {
+      await api('PATCH', `/api/projects/${projectId}`, { brollPrefs: next });
+      await qc.invalidateQueries({ queryKey: ['project', projectId] });
+    } catch (e) {
+      notify((e as Error).message, 'error');
+    }
+  };
+  return (
+    <span className="flex gap-1" onClick={(e) => e.stopPropagation()}>
+      <button className={`text-[10px] px-1 border ${prefer ? 'border-ok text-ok' : 'border-line text-faint hover:text-ink'}`} title={t.prefer} onClick={() => void set('prefer')}>
+        👍
+      </button>
+      <button className={`text-[10px] px-1 border ${avoid ? 'border-danger text-danger' : 'border-line text-faint hover:text-ink'}`} title={t.avoidAsset} onClick={() => void set('avoid')}>
+        🚫
+      </button>
+    </span>
   );
 }
